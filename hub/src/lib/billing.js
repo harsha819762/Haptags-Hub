@@ -95,6 +95,8 @@ const prefixFor = (segment, s) => (segment === 'student' ? s.edu_invoice_prefix 
 function defaultTaxMode(client, settings) {
   if (!settings.gstin) return 'none';
   if (client && client.country && client.country.toLowerCase() !== 'india') return 'none';
+  // Student fees are always CGST + SGST, whatever state the student gave (owner's instruction, 23 Nov 2026).
+  if (client && client.segment === 'student') return 'intra';
   if (client && client.state && settings.state && client.state.toLowerCase() !== settings.state.toLowerCase()) return 'inter';
   return 'intra';
 }

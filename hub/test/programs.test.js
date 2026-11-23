@@ -215,6 +215,10 @@ test('one-off: student invoices sent without GST are re-split into fee + 18% GST
   const figures = (i) => [i.tax_mode, Number(i.gst_rate), Number(i.subtotal), Number(i.cgst), Number(i.sgst), Number(i.igst), Number(i.total)];
   assert.deepEqual(figures(await row('0005')), ['intra', 18, 211780, 19060, 19060, 0, 249900]);
   assert.deepEqual(figures(await row('0006')), ['inter', 18, 211780, 0, 0, 38120, 249900]);
+  // 031: student invoices are always CGST + SGST, so the IGST one is switched, same total.
+  await require('../src/migrations/031_edu_invoices_cgst_sgst').up(db);
+  assert.deepEqual(figures(await row('0006')), ['intra', 18, 211780, 19060, 19060, 0, 249900]);
+  assert.deepEqual(figures(await row('0005')), ['intra', 18, 211780, 19060, 19060, 0, 249900]);
   assert.deepEqual(figures(await row('0007')), ['none', 18, 249900, 0, 0, 0, 249900]);
   const line = await db('line_items').where({ doc_type: 'invoice', doc_id: ids['0005'] }).first();
   assert.deepEqual([Number(line.rate), Number(line.amount)], [211780, 211780]);
@@ -232,7 +236,7 @@ test('one-off: student invoices sent without GST are re-split into fee + 18% GST
 
   // From now on a ₹2,499 fee is invoiced as ₹2,117.80 + 18% GST.
   await setSettings({}); // reload what the migration saved
-  const res = await b.post('/team/education/students', { name: 'New Student', phone: '9000000099', fee: '2499', installments: '1', state: 'Karnataka', program_name: 'Internship' });
+  const res = await b.post('/team/education/students', { name: 'New Student', phone: '9000000099', fee: '2499', installments: '1', state: 'Andhra Pradesh', program_name: 'Internship' });
   const [fresh] = await db('invoices').where({ client_id: Number(res.location.split('/').pop()) });
   assert.deepEqual(figures(fresh), ['intra', 18, 211780, 19060, 19060, 0, 249900]);
 });
