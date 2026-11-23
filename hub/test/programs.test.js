@@ -240,3 +240,64 @@ test('one-off: student invoices sent without GST are re-split into fee + 18% GST
   const [fresh] = await db('invoices').where({ client_id: Number(res.location.split('/').pop()) });
   assert.deepEqual(figures(fresh), ['intra', 18, 211780, 19060, 19060, 0, 249900]);
 });
+
+// 23 Nov 2026, later: student fee invoices are official GST tax invoices, so they move to GST Invoices
+// under a Student invoices tab with a series of their own, and the nine HTE ones are reissued there.
+test('one-off: HTE student invoices are reissued as HTS/26-27/0001… in GST Invoices, and new ones go there too', async () => {
+  const migration = require('../src/migrations/032_student_gst_invoices');
+  const { previewNumber } = require('../src/lib/gst/numbering');
+  const b = new Browser();
+  await b.login('owner@test.local', 'owner-password-1');
+  const byNumber = (n) => db('invoices').where({ number: `HTE/26-27/${n}` }).first();
+  const gstByNumber = (n) => db('gst_documents').where({ number: `HTS/26-27/${n}` }).first();
+  // 0005 and 0006 are as sent after 030/031 (the earlier test left them so), 0007 is part-paid, and the
+  // earlier test's New Student invoice took HTE/26-27/0008.
+  assert.equal(await previewNumber('HTS', '2026-11-23'), 'HTS/26-27/0001');
+  await migration.up(db);
+  const first = await gstByNumber('0001');
+  const second = await gstByNumber('0002');
+  assert.ok(first && second, 'student invoices reissued in order');
+  assert.deepEqual([first.bill_name, first.kind, first.status, first.supply_type, first.pos_code], ['Kokila V', 'invoice', 'unpaid', 'intra', '29']);
+  assert.deepEqual([Number(first.taxable), Number(first.cgst), Number(first.sgst), Number(first.igst), Number(first.total)], [211780, 19060, 19060, 0, 249900]);
+  assert.equal(second.bill_name, 'Guna V', 'an out-of-state student still gets CGST + SGST');
+  assert.equal(second.supply_type, 'intra');
+  assert.equal(day(first.issue_date), day((await byNumber('0005')).issue_date), 'same date as the old invoice');
+  assert.equal((await byNumber('0005')).status, 'void');
+  assert.match((await byNumber('0005')).notes, /Reissued as HTS\/26-27\/0001/);
+  assert.equal((await byNumber('0007')).status, 'partially_paid', 'a part-paid invoice is left alone');
+  assert.equal((await gstByNumber('0003')).bill_name, 'New Student');
+  assert.equal(await gstByNumber('0004'), undefined);
+  // Running it again changes nothing.
+  await migration.up(db);
+  assert.equal(Number((await db('gst_documents').where('number', 'like', 'HTS/%').count({ n: '*' }).first()).n), 3);
+
+  // The Student invoices tab lists them; the Tax invoices tab doesn't.
+  const list = (await b.get('/team/gst/docs?type=student')).text;
+  assert.match(list, /HTS\/26-27\/0001/);
+  assert.match(list, /New student invoice/);
+  assert.doesNotMatch((await b.get('/team/gst/docs?type=invoice')).text, /HTS\/26-27\/0001/);
+  const show = (await b.get(`/team/gst/docs/${first.id}`)).text;
+  assert.match(show, /Student invoices/);
+  assert.match(show, /Locked/);
+
+  // A new student invoice from the tab: the picker offers students, and it takes the next HTS number.
+  const form = (await b.get('/team/gst/docs/new?kind=invoice&type=student')).text;
+  assert.match(form, /HTS\/26-27\/0004/);
+  assert.match(form, /name="student" value="1"/);
+  const student = await db('clients').where({ name: 'New Student' }).first();
+  const r = await b.post('/team/gst/docs', {
+    kind: 'invoice', student: '1', action: 'finalise', hub_client_id: String(student.id), issue_date: '2026-11-23', payment_terms: 'Net 7',
+    line_item_id: '', line_description: 'Internship fee', line_sac: '999293', line_qty: '1', line_unit: 'Nos', line_rate: '2117.80', line_discount: '', line_gst_rate: '18',
+  });
+  assert.equal(r.status, 302, r.text.slice(0, 300));
+  const fresh = await gstByNumber('0004');
+  assert.ok(fresh, 'finalised in the student series');
+  assert.deepEqual([fresh.bill_name, fresh.supply_type, Number(fresh.total)], ['New Student', 'intra', 249900]);
+  // Business tax invoices keep the HTG series.
+  assert.equal(await previewNumber('HTG', '2026-11-23'), 'HTG/26-27/0001');
+  // The series shows on the Business profile, and HTE (the older screen's prefix) is refused for it.
+  const profilePage = (await b.get('/team/gst/profile')).text;
+  assert.match(profilePage, /Student invoice prefix/);
+  assert.match(profilePage, /HTS\/26-27\/0005/);
+});
+const day = (v) => String(v || '').slice(0, 10);

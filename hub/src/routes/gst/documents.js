@@ -10,7 +10,7 @@ const { emailDocument, defaultMessage, fileName } = require('../../lib/gst/mail'
 const { eligible, buildPayload } = require('../../lib/gst/einvoice');
 const { previewNumber, prefixFor, GstError } = require('../../lib/gst/numbering');
 const { getProfile, homeStateCode } = require('../../lib/gst/profile');
-const { hubClients, gstView, mirror, pickedClient } = require('../../lib/gst/clients');
+const { hubClients, gstView, mirror, pickedClient, isStudentClient } = require('../../lib/gst/clients');
 const { whereStatus } = require('../../lib/gst/reports');
 const { actor, documentTrail } = require('../../lib/gst/audit');
 const { displayStatus, docTitle } = require('../../lib/gst/format');
@@ -24,11 +24,17 @@ const { idParam } = require('./_helpers');
 const router = express.Router();
 
 const TYPES = {
-  invoice: { kinds: ['invoice'], title: 'Tax invoices' },
+  invoice: { kinds: ['invoice'], title: 'Tax invoices', student: false },
+  student: { kinds: ['invoice'], title: 'Student invoices', student: true },
   proforma: { kinds: ['proforma'], title: 'Proforma invoices' },
   notes: { kinds: ['credit_note', 'debit_note'], title: 'Credit & debit notes' },
 };
-const typeOf = (kind) => (C.NOTE_KINDS.includes(kind) ? 'notes' : kind);
+const typeOfKind = (kind) => (C.NOTE_KINDS.includes(kind) ? 'notes' : kind);
+/** The list a document belongs to: student invoices (told by the client, so drafts count too) have a tab of their own. */
+async function typeOf(doc) {
+  if (doc.kind === 'invoice' && await isStudentClient(doc.client_id)) return 'student';
+  return typeOfKind(doc.kind);
+}
 
 router.get('/', async (req, res) => {
   const type = TYPES[req.query.type] ? req.query.type : 'invoice';
@@ -39,16 +45,20 @@ router.get('/', async (req, res) => {
   const to = isDate(req.query.to) ? req.query.to : null;
   const today = todayIST();
   const query = db('gst_documents as d').whereIn('d.kind', TYPES[type].kinds).whereNull('d.discarded_at')
+    .leftJoin('gst_clients as gc', 'gc.id', 'd.client_id').leftJoin('clients as hc', 'hc.id', 'gc.hub_client_id')
     .orderByRaw('CASE WHEN d.number IS NULL THEN 0 ELSE 1 END').orderBy('d.issue_date', 'desc').orderBy('d.id', 'desc');
+  if (TYPES[type].student === true) query.where('hc.segment', 'student');
+  if (TYPES[type].student === false) query.where((w) => w.whereNull('hc.segment').orWhereNot('hc.segment', 'student'));
   if (status === 'open') query.whereIn('d.status', ['unpaid', 'partially_paid']);
   else if (status) whereStatus(query, status, today, (c) => `d.${c}`);
   if (clientId) query.where('d.client_id', clientId);
   if (from) query.where('d.issue_date', '>=', from);
   if (to) query.where('d.issue_date', '<=', to);
   if (q) query.where((w) => w.where('d.number', 'like', `%${q}%`).orWhere('d.bill_name', 'like', `%${q}%`).orWhere('d.subject', 'like', `%${q}%`).orWhere('d.bill_gstin', 'like', `%${q}%`));
-  const page = await paginate(query.leftJoin('gst_clients as gc', 'gc.id', 'd.client_id').select('d.*', 'gc.hub_client_id'), req);
+  const page = await paginate(query.select('d.*', 'gc.hub_client_id'), req);
   const tabs = {
     invoice: [['', 'All'], ['open', 'Unpaid'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['draft', 'Drafts'], ['cancelled', 'Cancelled']],
+    student: [['', 'All'], ['open', 'Unpaid'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['draft', 'Drafts'], ['cancelled', 'Cancelled']],
     proforma: [['', 'All'], ['issued', 'Issued'], ['converted', 'Converted'], ['draft', 'Drafts'], ['cancelled', 'Cancelled']],
     notes: [['', 'All'], ['issued', 'Issued'], ['draft', 'Drafts'], ['cancelled', 'Cancelled']],
   }[type];
@@ -58,11 +68,19 @@ router.get('/', async (req, res) => {
   });
 });
 
+// ?type=student (or a student already on the draft) puts the document in the student series.
+async function isStudentForm(doc) {
+  if (doc.student) return true;
+  if (doc.hub_client_id) return Boolean(await db('clients').where({ id: Number(doc.hub_client_id) || 0, segment: 'student' }).first());
+  return doc.client_id ? isStudentClient(doc.client_id) : false;
+}
+
 async function formData(kind, doc, errors = {}) {
   const profile = await getProfile();
-  // The picker lists the Hub's active business clients (and the one already on this draft).
+  // The picker lists the Hub's active clients of the right sort, students or businesses (and the one already on this draft).
   if (!doc.hub_client_id && doc.client_id) doc.hub_client_id = (await db('gst_clients').where({ id: doc.client_id }).first() || {}).hub_client_id;
-  const clients = (await hubClients().where((w) => w.where('status', 'active').orWhere('id', doc.hub_client_id || 0)).orderBy('name')).map(gstView);
+  const student = kind === 'invoice' && await isStudentForm(doc);
+  const clients = (await hubClients(student ? 'student' : 'business').where((w) => w.where('status', 'active').orWhere('id', doc.hub_client_id || 0)).orderBy('name')).map(gstView);
   const items = await db('gst_items').where({ is_active: true }).orderBy('sort').orderBy('name');
   const invoices = C.NOTE_KINDS.includes(kind)
     ? await db('gst_documents').where({ kind: 'invoice' }).whereNotNull('number').whereNot('status', 'cancelled').orderBy('issue_date', 'desc').orderBy('id', 'desc').limit(500)
@@ -70,11 +88,12 @@ async function formData(kind, doc, errors = {}) {
     : [];
   const original = doc.original_id ? await db('gst_documents').where({ id: doc.original_id }).first() : null;
   return {
-    title: `${doc.id ? 'Edit' : 'New'} ${C.KINDS[kind].label.toLowerCase()} · GST Invoices`,
-    kind, doc, errors, items, invoices, original,
+    title: `${doc.id ? 'Edit' : 'New'} ${student ? 'student invoice' : C.KINDS[kind].label.toLowerCase()} · GST Invoices`,
+    kind, doc, errors, items, invoices, original, student,
+    type: student ? 'student' : typeOfKind(kind),
     picked: clients.find((c) => c.id === Number(doc.hub_client_id)) || null,
     home: homeStateCode(profile),
-    nextNumber: await previewNumber(prefixFor(kind, profile), doc.issue_date || todayIST()),
+    nextNumber: await previewNumber(student ? profile.student_prefix : prefixFor(kind, profile), doc.issue_date || todayIST()),
     editorData: {
       home: homeStateCode(profile),
       clients: Object.fromEntries(clients.map((c) => [c.id, {
@@ -96,7 +115,7 @@ router.get('/new', async (req, res, next) => {
   const kind = C.KINDS[req.query.kind] ? req.query.kind : 'invoice';
   const { profile } = res.locals;
   const today = todayIST();
-  const doc = { kind, issue_date: today, currency: 'INR', lines: [blankLine(profile)] };
+  const doc = { kind, issue_date: today, currency: 'INR', lines: [blankLine(profile)], student: kind === 'invoice' && req.query.type === 'student' };
   if (kind === 'invoice') {
     doc.payment_terms = profile.default_payment_terms;
     const days = docs.termDays(doc.payment_terms);
@@ -123,7 +142,7 @@ router.get('/new', async (req, res, next) => {
 
 /** The editor's values after a failed save, so nothing typed is lost. */
 const formState = (kind, id, input, lines, body) => ({
-  ...input, id, kind, lines: lines.length ? lines : [], hub_client_id: body.hub_client_id, client_search: body.client_search,
+  ...input, id, kind, lines: lines.length ? lines : [], hub_client_id: body.hub_client_id, client_search: body.client_search, student: Boolean(body.student),
 });
 
 async function save(req, res, { kind, id = null }) {
@@ -169,11 +188,12 @@ router.get('/:id', async (req, res, next) => {
   if (!bundle) return next();
   const { doc } = bundle;
   const status = displayStatus(doc);
+  const type = await typeOf(doc);
   res.render('gst/documents/show', {
     title: `${doc.number || `Draft ${C.KINDS[doc.kind].short.toLowerCase()}`} · GST Invoices`,
     ...bundle,
     status,
-    type: typeOf(doc.kind),
+    type,
     trail: await documentTrail(doc.id),
     canEinvoice: eligible(doc),
     mailEnabled,
@@ -181,7 +201,7 @@ router.get('/:id', async (req, res, next) => {
     creditable: doc.kind === 'invoice' ? docs.creditable(doc) : 0,
     tax: taxSummary(bundle.lines),
     words: inWords(doc.total, doc.currency),
-    nextNumber: doc.status === 'draft' ? await previewNumber(prefixFor(doc.kind, res.locals.profile), doc.issue_date) : null,
+    nextNumber: doc.status === 'draft' ? await previewNumber(type === 'student' ? res.locals.profile.student_prefix : prefixFor(doc.kind, res.locals.profile), doc.issue_date) : null,
     recipient: docs.recipientForm(doc, bundle.client),
   });
 });
@@ -234,7 +254,7 @@ router.post('/:id/discard', async (req, res, next) => {
   if (!doc) return next();
   await docs.discard(doc.id, actor(req));
   req.flash('success', 'Draft discarded.');
-  res.redirect(`/team/gst/docs?type=${typeOf(doc.kind)}`);
+  res.redirect(`/team/gst/docs?type=${await typeOf(doc)}`);
 });
 
 router.post('/:id/convert', async (req, res, next) => {

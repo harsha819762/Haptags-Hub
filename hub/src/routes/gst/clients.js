@@ -70,7 +70,7 @@ router.get('/', async (req, res) => {
   const q = str(req.query.q, 100);
   const type = C.CLIENT_TYPES.some((t) => t[0] === req.query.type) ? req.query.type : '';
   const showInactive = req.query.inactive === '1';
-  const query = hubClients().orderBy('name');
+  const query = hubClients('business').orderBy('name');
   if (!showInactive) query.where({ status: 'active' });
   if (q) query.where((w) => w.where('name', 'like', `%${q}%`).orWhere('gstin', 'like', `%${q}%`).orWhere('email', 'like', `%${q}%`).orWhere('contact_name', 'like', `%${q}%`).orWhere('phone', 'like', `%${q}%`).orWhere('city', 'like', `%${q}%`));
   // The GST type is worked out from each client's details, so filter after reading.

@@ -2,7 +2,8 @@
   const C = g.C;
   const isNote = kind === 'credit_note' || kind === 'debit_note';
   const label = C.KINDS[kind].label;
-  const type = isNote ? 'notes' : kind;
+  const type = isNote ? 'notes' : (locals.student ? 'student' : kind);
+  const kindLabel = locals.student ? 'student invoice' : label.toLowerCase();
   const lines = doc.lines && doc.lines.length ? doc.lines : [{ description: '', quantity: 1, rate: 0, discount: 0, gst_rate: Number(profile.default_gst_rate) || 18 }];
   const action = doc.id ? '/team/gst/docs/' + doc.id : '/team/gst/docs';
   const err = function (k) { return errors[k] ? '<div class="error">' + h.esc(errors[k]) + '</div>' : ''; };
@@ -29,10 +30,10 @@
   };
 %>
 <%- include('../_nav', { active: type }) %>
-<div class="crumbs"><a href="/team/gst/docs?type=<%= type %>"><%= isNote ? 'Credit & debit notes' : C.KINDS[kind].plural %></a> / <%= doc.id ? 'Edit draft' : 'New' %></div>
+<div class="crumbs"><a href="/team/gst/docs?type=<%= type %>"><%= isNote ? 'Credit & debit notes' : locals.student ? 'Student invoices' : C.KINDS[kind].plural %></a> / <%= doc.id ? 'Edit draft' : 'New' %></div>
 <div class="page-head">
   <div>
-    <h1><%= doc.id ? 'Edit draft ' + label.toLowerCase() : 'New ' + label.toLowerCase() %></h1>
+    <h1><%= doc.id ? 'Edit draft ' + kindLabel : 'New ' + kindLabel %></h1>
     <div class="sub">Gets number <b class="mono"><%= nextNumber %></b> when finalised. Drafts have no number and can be changed freely.</div>
   </div>
 </div>
@@ -43,6 +44,7 @@
 <form method="post" action="<%= action %>" data-gst-editor data-kind="<%= kind %>" novalidate>
   <%- include('../../partials/csrf') %>
   <input type="hidden" name="kind" value="<%= kind %>">
+  <% if (locals.student) { %><input type="hidden" name="student" value="1"><% } %>
   <script type="application/json" id="gst-editor-data"><%- h.json(editorData) %></script>
 
   <section class="card card-pad">

@@ -18,10 +18,12 @@ const FIELDS = [
   'legal_name', 'trade_name', 'constitution', 'gstin', 'pan', 'gst_registration_date', 'llpin', 'address', 'city', 'pincode', 'state_code',
   'email', 'phone', 'website', 'bank_account_name', 'bank_account_number', 'bank_ifsc', 'bank_name', 'bank_branch', 'bank_swift', 'upi_id', 'upi_name',
   'lut_number', 'lut_valid_from', 'lut_valid_until', 'signatory_name', 'signatory_designation',
-  'invoice_prefix', 'proforma_prefix', 'credit_prefix', 'debit_prefix', 'default_gst_rate', 'default_payment_terms', 'proforma_valid_days', 'default_terms',
+  'invoice_prefix', 'student_prefix', 'proforma_prefix', 'credit_prefix', 'debit_prefix', 'default_gst_rate', 'default_payment_terms', 'proforma_valid_days', 'default_terms',
 ];
-const PREFIXES = ['invoice_prefix', 'proforma_prefix', 'credit_prefix', 'debit_prefix'];
+const PREFIXES = ['invoice_prefix', 'student_prefix', 'proforma_prefix', 'credit_prefix', 'debit_prefix'];
 const DATES = ['gst_registration_date', 'lut_valid_from', 'lut_valid_until'];
+// Every number series: the document kinds, plus student invoices (tax invoices in a series of their own).
+const SERIES = [...Object.entries(C.KINDS).map(([kind, k]) => [kind, k.label, k.prefixKey]), ['student', 'Student invoice', 'student_prefix']];
 
 /** hubPrefixes: the series of the Hub's own invoice and quotation screens, which GST must not reuse. */
 function parseProfile(body, hubPrefixes = []) {
@@ -68,8 +70,8 @@ function parseProfile(body, hubPrefixes = []) {
 
 async function pageData(profile) {
   const today = todayIST();
-  const series = await Promise.all(Object.entries(C.KINDS).map(async ([kind, k]) => ({
-    kind, label: k.label, prefix: profile[k.prefixKey], next: await previewNumber(profile[k.prefixKey], today),
+  const series = await Promise.all(SERIES.map(async ([kind, label, prefixKey]) => ({
+    kind, label, prefix: profile[prefixKey], next: await previewNumber(profile[prefixKey], today),
   })));
   return { fy: financialYear(today), series, backups: listBackups(), home: homeStateCode(profile) };
 }
@@ -129,9 +131,9 @@ router.post('/numbering', async (req, res) => {
   const profile = await getProfile();
   const today = todayIST();
   const moved = [];
-  for (const [kind, k] of Object.entries(C.KINDS)) {
+  for (const [kind, , prefixKey] of SERIES) {
     const n = int(req.body[`next_${kind}`], 0);
-    const prefix = profile[k.prefixKey];
+    const prefix = profile[prefixKey];
     if (n >= 1 && n <= 99999 && `${prefix}/${financialYear(today)}/${String(n).padStart(4, '0')}`.length <= MAX_LENGTH && await advanceSeries(prefix, today, n)) {
       moved.push(await previewNumber(prefix, today));
     }

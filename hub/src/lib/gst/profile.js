@@ -43,6 +43,7 @@ const DEFAULTS = {
   signature_file_id: '',
 
   invoice_prefix: 'HTG', // GST tax invoices have their own series; HT belongs to the Hub's older Invoices screen
+  student_prefix: 'HTS', // student fee invoices are tax invoices in a series of their own (HTE is the older Education screen's)
   proforma_prefix: 'PF',
   credit_prefix: 'CN',
   debit_prefix: 'DN',

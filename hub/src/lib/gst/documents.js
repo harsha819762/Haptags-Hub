@@ -16,7 +16,7 @@ const { GstError, prefixFor, takeNumber } = require('./numbering');
 const { parseGstin } = require('./gstin');
 const { audit, diff } = require('./audit');
 const { money, toMinor } = require('./format');
-const { freshClient, mirror } = require('./clients');
+const { freshClient, mirror, isStudentClient } = require('./clients');
 const { logActivity } = require('../activity');
 
 const isFinal = (doc) => Boolean(doc.number) && doc.status !== 'draft';
@@ -104,10 +104,11 @@ function billingFields(client) {
  * Works out the stored row: recipient details, place of supply, CGST+SGST vs IGST vs export,
  * and totals. A note always follows its invoice's client, place of supply and currency.
  */
-function buildRow(kind, input, lines, { client, profile, original }) {
+function buildRow(kind, input, lines, { client, profile, original, student = false }) {
   const home = homeStateCode(profile);
   let posCode = original ? original.pos_code : input.pos_code || client.state_code;
   if (!original && client.client_type === 'export') posCode = '96';
+  if (!original && student) posCode = home; // student fees are always CGST + SGST (owner's instruction, 23 Nov 2026)
   if (!posCode) throw new GstError('Choose the place of supply (the client has no state on record).');
   const supplyType = original ? original.supply_type : supplyTypeFor({ clientType: client.client_type, posCode }, home);
   let currency = original ? original.currency : input.currency;
@@ -183,7 +184,8 @@ async function saveDraft({ kind, id = null, input, lines, who, extra = {} }) {
   if (!client) throw new GstError('Choose a client.');
   const current = id ? await db('gst_documents').where({ id }).first() : null;
   if (id && (!current || current.kind !== kind || current.status !== 'draft' || current.discarded_at)) throw new GstError('Only drafts can be edited. Finalised documents are corrected with a credit or debit note.');
-  const built = buildRow(kind, input, lines, { client, profile, original });
+  const student = !original && await isStudentClient(client.id);
+  const built = buildRow(kind, input, lines, { client, profile, original, student });
   const now = nowSql();
   return db.transaction(async (trx) => {
     let docId = id;
@@ -273,7 +275,7 @@ async function finalise(id, who) {
   if (doc.status !== 'draft') throw new GstError(`${doc.number || 'This document'} is already finalised.`);
   const lines = await getLines(id);
   await checkFinalisable(doc, lines, profile);
-  const prefix = prefixFor(doc.kind, profile);
+  const prefix = doc.kind === 'invoice' && await isStudentClient(doc.client_id) ? profile.student_prefix : prefixFor(doc.kind, profile);
   return db.transaction(async (trx) => {
     const fresh = await trx('gst_documents').where({ id }).first();
     if (fresh.status !== 'draft') throw new GstError('This document was finalised by someone else a moment ago.');

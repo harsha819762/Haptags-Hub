@@ -47,8 +47,14 @@ function gstView(h) {
 
 const MIRRORED = ['name', 'client_type', 'contact_person', 'email', 'phone', 'address', 'city', 'pincode', 'country', 'state_code', 'state_name', 'gstin', 'pan', 'notes', 'is_active'];
 
-/** The Hub's business clients (students and interns are billed under Education). */
-const hubClients = () => db('clients').where({ segment: 'business' });
+/** The Hub clients GST bills: businesses, and students (whose invoices go in the student series). */
+const hubClients = (segment = null) => db('clients').whereIn('segment', segment ? [segment] : ['business', 'student']);
+
+/** Whether a gst_clients row mirrors a student, so the document takes the student series. */
+async function isStudentClient(gstClientId) {
+  const row = await db('gst_clients as gc').join('clients as c', 'c.id', 'gc.hub_client_id').where('gc.id', gstClientId || 0).select('c.segment').first();
+  return Boolean(row && row.segment === 'student');
+}
 
 /** The gst_clients row for a Hub client, created or refreshed from the Hub record. Returns its id. */
 async function mirror(hubClientId) {
@@ -58,6 +64,8 @@ async function mirror(hubClientId) {
   const row = Object.fromEntries(MIRRORED.map((k) => [k, v[k]]));
   const existing = await db('gst_clients').where({ hub_client_id: h.id }).orderBy('id').first();
   if (existing) {
+    // A state the LMS reported for a student stays when the Hub record has none.
+    if (!row.state_code && existing.state_code) Object.assign(row, { state_code: existing.state_code, state_name: existing.state_name });
     await db('gst_clients').where({ id: existing.id }).update({ ...row, updated_at: nowSql() });
     return existing.id;
   }
@@ -90,4 +98,4 @@ async function hubIds(gstClientIds) {
   return Object.fromEntries(rows.map((r) => [r.id, r.hub_client_id]));
 }
 
-module.exports = { gstView, hubClients, mirror, freshClient, pickedClient, hubIds, stateCodeFor };
+module.exports = { isStudentClient, gstView, hubClients, mirror, freshClient, pickedClient, hubIds, stateCodeFor };

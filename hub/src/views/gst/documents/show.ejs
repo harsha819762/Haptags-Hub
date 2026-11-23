@@ -12,7 +12,7 @@
   const canEditRecipient = !doc.discarded_at && doc.status !== 'cancelled' && !doc.irn;
 %>
 <%- include('../_nav', { active: type }) %>
-<div class="crumbs"><a href="/team/gst/docs?type=<%= type %>"><%= isNote ? 'Credit & debit notes' : C.KINDS[doc.kind].plural %></a> / <%= g.docLabel(doc) %></div>
+<div class="crumbs"><a href="/team/gst/docs?type=<%= type %>"><%= isNote ? 'Credit & debit notes' : type === 'student' ? 'Student invoices' : C.KINDS[doc.kind].plural %></a> / <%= g.docLabel(doc) %></div>
 <div class="page-head">
   <div>
     <h1 class="gst-title"><span class="mono"><%= doc.number || 'Draft ' + label.toLowerCase() %></span> <%- g.badge(status) %><% if (final && doc.status !== 'cancelled') { %><span class="gst-lock" title="Finalised and locked"><%- h.icon('lock', 15) %> Locked</span><% } %></h1>

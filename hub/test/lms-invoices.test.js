@@ -1,8 +1,8 @@
 'use strict';
 
 // Official GST tax invoices for lms.haptags.com payments (POST /api/v1/lms/invoice): the student
-// becomes a Hub student client linked to the programme, the invoice is finalised in the HTG series
-// with SAC 999293 and CGST+SGST (or IGST for another state), the PhonePe payment is recorded so it
+// becomes a Hub student client linked to the programme, the invoice is finalised in the student series (HTS)
+// with SAC 999293 and CGST+SGST whatever the student's state (owner's rule), the PhonePe payment is recorded so it
 // is issued PAID, the PDF renders, and a repeated or simultaneous call for the same order returns
 // the same invoice. Runs on a throwaway SQLite database.
 
@@ -95,13 +95,13 @@ test('the API needs the LMS key and valid input', async () => {
   assert.equal((await get('/api/v1/lms/invoice/NOPE123')).status, 404);
 });
 
-test('issues a PAID HTG tax invoice for a student (CGST + SGST by default) with the PDF', async () => {
+test('issues a PAID HTS tax invoice for a student (CGST + SGST by default) with the PDF', async () => {
   const res = await post('/api/v1/lms/invoice?pdf=1', order());
   assert.equal(res.status, 201);
   const inv = await res.json();
   assert.equal(inv.created, true);
   assert.equal(inv.warning, undefined);
-  assert.match(inv.number, new RegExp(`^HTG/${fy}/\\d{4}$`));
+  assert.match(inv.number, new RegExp(`^HTS/${fy}/\\d{4}$`));
   assert.equal(inv.status, 'paid');
   assert.equal(inv.supply_type, 'intra');
   assert.equal(inv.pos_code, '29');
@@ -160,7 +160,7 @@ test('the same order again (webhook + status poll, or a resync) returns the same
   const pdf = await get('/api/v1/lms/invoice/HTG1762066800000ABCDE/pdf');
   assert.equal(pdf.status, 200);
   assert.match(pdf.headers.get('content-type'), /pdf/);
-  assert.match(pdf.headers.get('content-disposition'), /Tax-Invoice-HTG-/);
+  assert.match(pdf.headers.get('content-disposition'), /Tax-Invoice-HTS-/);
   assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
 });
 
@@ -173,7 +173,7 @@ test('two simultaneous calls for one order issue one invoice', async () => {
   assert.equal(Number((await db('lms_invoices').where({ merchant_order_id: body.merchant_order_id }).count({ n: '*' }).first()).n), 1);
 });
 
-test('another state is IGST, a coupon shows as a discount, and the Full Package names its plan', async () => {
+test('another state is still CGST + SGST, a coupon shows as a discount, and the Full Package names its plan', async () => {
   const res = await post('/api/v1/lms/invoice', order({
     merchant_order_id: 'HTG1762066800002KLMNO',
     order_id: 'ord000000000003',
@@ -186,13 +186,13 @@ test('another state is IGST, a coupon shows as a discount, and the Full Package 
   }));
   assert.equal(res.status, 201);
   const inv = await res.json();
-  assert.equal(inv.supply_type, 'inter');
-  assert.equal(inv.pos_name, 'Telangana');
-  assert.deepEqual([inv.gross, inv.discount, inv.taxable, inv.cgst, inv.sgst, inv.igst, inv.round_off, inv.total, inv.balance], [249900, 50000, 199900, 0, 0, 35982, 18, 235900, 0]);
+  assert.equal(inv.supply_type, 'intra', 'student fees are always CGST + SGST');
+  assert.equal(inv.pos_name, 'Karnataka');
+  assert.deepEqual([inv.gross, inv.discount, inv.taxable, inv.cgst, inv.sgst, inv.igst, inv.round_off, inv.total, inv.balance], [249900, 50000, 199900, 17991, 17991, 0, 18, 235900, 0]);
   assert.equal(inv.status, 'paid');
   assert.match(inv.lines[0].description, /Full Package \(Internship plan\)/);
   assert.match(inv.lines[0].description, /coupon WELCOME500/);
   // Numbers run consecutively within the series.
-  const numbers = (await db('gst_documents').where({ kind: 'invoice', series: 'HTG' }).orderBy('seq').pluck('number'));
+  const numbers = (await db('gst_documents').where({ kind: 'invoice', series: 'HTS' }).orderBy('seq').pluck('number'));
   assert.deepEqual(numbers.map((n) => Number(n.split('/')[2])), numbers.map((_, i) => i + 1));
 });

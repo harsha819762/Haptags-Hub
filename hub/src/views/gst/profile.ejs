@@ -92,6 +92,7 @@
       <h3>Document defaults</h3>
       <div class="form-grid">
         <%- f('invoice_prefix', 'Tax invoice prefix', { mono: true, max: 5, hint: 'e.g. HTG → HTG/26-27/0001. Must differ from the older Invoices screen’s prefix.' }) %>
+        <%- f('student_prefix', 'Student invoice prefix', { mono: true, max: 5, hint: 'Student fee invoices are tax invoices in a series of their own, e.g. HTS/26-27/0001.' }) %>
         <%- f('proforma_prefix', 'Proforma prefix', { mono: true, max: 5 }) %>
         <%- f('credit_prefix', 'Credit note prefix', { mono: true, max: 5 }) %>
         <%- f('debit_prefix', 'Debit note prefix', { mono: true, max: 5 }) %>
