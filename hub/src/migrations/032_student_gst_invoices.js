@@ -66,7 +66,7 @@ exports.up = async function up(knex) {
         currency: 'INR',
         exchange_rate: 1,
         subject: (inv.title || items[0].description || 'Programme fee').slice(0, 255),
-        notes: `Reissued from ${number} on the older Education screen; the fee is unchanged.`,
+        notes: null, // where it came from is in the audit log, not on the invoice
         terms: inv.terms || profile.default_terms || null,
       };
       const lines = [{
