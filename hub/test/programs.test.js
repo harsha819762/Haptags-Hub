@@ -167,6 +167,9 @@ test('programs page, enrolment on the Certificate plan, and the offer letter', a
   const studentId = Number(res.location.split('/').pop());
   const [inv] = await db('invoices').where({ client_id: studentId });
   assert.equal(Number(inv.total), 99900);
+  // ₹999 with 18% GST included is ₹846.61 + ₹76.19 + ₹76.19 = ₹998.99, so a paisa is rounded off to total the fee.
+  assert.deepEqual([inv.tax_mode, Number(inv.subtotal), Number(inv.cgst), Number(inv.sgst), Number(inv.round_off)], ['intra', 84661, 7619, 7619, 1]);
+  assert.match((await b.get(`/i/${inv.public_token}`)).text, /Round off/);
   assert.match(inv.title, /^Java Internship Training \(Certificate plan\)/);
 
   // The offer letter takes the position from the programme and the fee they were billed.
@@ -183,4 +186,53 @@ test('programs page, enrolment on the Certificate plan, and the offer letter', a
   const [inv2] = await db('invoices').where({ client_id: Number(res.location.split('/').pop()) });
   assert.match(inv2.title, /^Campus Ambassador/);
   assert.doesNotMatch(inv2.title, /plan\)/);
+});
+
+// 23 Nov 2026: HTE/26-27/0005–0013 went out at ₹2,499 with no GST because the company GSTIN was blank.
+test('one-off: student invoices sent without GST are re-split into fee + 18% GST, and new ones carry GST', async () => {
+  const { setSettings } = require('../src/lib/settings');
+  const migration = require('../src/migrations/030_edu_invoices_gst');
+  const b = new Browser();
+  await b.login('owner@test.local', 'owner-password-1');
+  await b.get('/team/education/students/new');
+
+  // As it was live: no company GSTIN, so the fee is invoiced with no tax.
+  await setSettings({ gstin: '' });
+  const ids = {};
+  for (const [n, name, state, phone] of [['0005', 'Kokila V', 'Karnataka', '9000000005'], ['0006', 'Guna V', 'Andhra Pradesh', '9000000006'], ['0007', 'Udayeswar R', 'Karnataka', '9000000007']]) {
+    const res = await b.post('/team/education/students', { name, phone, fee: '2499', installments: '1', state, program_name: 'Internship' });
+    assert.equal(res.status, 302, name);
+    const [inv] = await db('invoices').where({ client_id: Number(res.location.split('/').pop()) });
+    assert.deepEqual([inv.tax_mode, Number(inv.total), Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst)], ['none', 249900, 0]);
+    await db('invoices').where({ id: inv.id }).update({ number: `HTE/26-27/${n}` });
+    ids[n] = inv.id;
+  }
+  // 0007 has been paid in part, so it must not be touched.
+  await db('invoices').where({ id: ids['0007'] }).update({ amount_paid: 100000, status: 'partially_paid' });
+
+  await migration.up(db);
+  const row = (n) => db('invoices').where({ id: ids[n] }).first();
+  const figures = (i) => [i.tax_mode, Number(i.gst_rate), Number(i.subtotal), Number(i.cgst), Number(i.sgst), Number(i.igst), Number(i.total)];
+  assert.deepEqual(figures(await row('0005')), ['intra', 18, 211780, 19060, 19060, 0, 249900]);
+  assert.deepEqual(figures(await row('0006')), ['inter', 18, 211780, 0, 0, 38120, 249900]);
+  assert.deepEqual(figures(await row('0007')), ['none', 18, 249900, 0, 0, 0, 249900]);
+  const line = await db('line_items').where({ doc_type: 'invoice', doc_id: ids['0005'] }).first();
+  assert.deepEqual([Number(line.rate), Number(line.amount)], [211780, 211780]);
+  assert.equal((await row('0005')).status, 'sent');
+  assert.equal((await db('settings').where({ key: 'gstin' }).first()).value, '29AASFH7857G1ZK');
+  const page = (await b.get(`/i/${(await row('0005')).public_token}`)).text;
+  assert.match(page, /2,117\.80/);
+  assert.match(page, /2,499/);
+
+  // Running it again changes nothing.
+  const logged = Number((await db('activities').where('body', 'like', '%re-split%').count({ n: '*' }).first()).n);
+  assert.equal(logged, 2);
+  await migration.up(db);
+  assert.equal(Number((await db('activities').where('body', 'like', '%re-split%').count({ n: '*' }).first()).n), 2);
+
+  // From now on a ₹2,499 fee is invoiced as ₹2,117.80 + 18% GST.
+  await setSettings({}); // reload what the migration saved
+  const res = await b.post('/team/education/students', { name: 'New Student', phone: '9000000099', fee: '2499', installments: '1', state: 'Karnataka', program_name: 'Internship' });
+  const [fresh] = await db('invoices').where({ client_id: Number(res.location.split('/').pop()) });
+  assert.deepEqual(figures(fresh), ['intra', 18, 211780, 19060, 19060, 0, 249900]);
 });

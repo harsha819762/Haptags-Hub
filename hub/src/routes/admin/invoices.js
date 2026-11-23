@@ -185,7 +185,7 @@ router.post('/:id', async (req, res, next) => {
       client_id: data.client_id, segment: client && client.segment === 'student' ? 'student' : 'business', number: num.number,
       project_id: data.project_id, title: data.title, issue_date: data.issue_date, due_date: data.due_date,
       tax_mode: data.tax_mode, gst_rate: data.gst_rate, place_of_supply: client ? client.state : null,
-      subtotal: totals.subtotal, discount: totals.discount, cgst: totals.cgst, sgst: totals.sgst, igst: totals.igst, total: totals.total,
+      subtotal: totals.subtotal, discount: totals.discount, cgst: totals.cgst, sgst: totals.sgst, igst: totals.igst, round_off: 0, total: totals.total,
       notes: data.notes, terms: data.terms, updated_at: nowSql(),
     });
     await replaceItems(trx, 'invoice', inv.id, totals.lines);

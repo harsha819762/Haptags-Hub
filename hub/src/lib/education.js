@@ -70,6 +70,7 @@ async function enroll(student, plan, userId) {
         gst_rate: gstRate,
         place_of_supply: client.state,
         terms: s.edu_terms,
+        total_inclusive: inclusive ? parts[i] : null,
       }, [{
         description: `${programName}${label}`,
         sac: s.edu_sac,

@@ -178,8 +178,14 @@ async function issueInvoice(trx, invoiceId) {
   return refreshInvoice(trx, invoiceId);
 }
 
+/**
+ * data.total_inclusive (paise) is what the invoice must come to when the line rate was worked back
+ * from a GST-inclusive fee: a difference of a paisa or two becomes the round-off.
+ */
 async function createInvoice(trx, data, items) {
   const totals = computeTotals(items, { taxMode: data.tax_mode, gstRate: data.gst_rate, discount: data.discount });
+  const diff = data.total_inclusive ? Number(data.total_inclusive) - totals.total : 0;
+  const roundOff = data.tax_mode !== 'none' && Math.abs(diff) <= 2 ? diff : 0;
   const client = await trx('clients').where({ id: data.client_id }).first();
   const [id] = await trx('invoices').insert({
     client_id: data.client_id,
@@ -200,7 +206,8 @@ async function createInvoice(trx, data, items) {
     cgst: totals.cgst,
     sgst: totals.sgst,
     igst: totals.igst,
-    total: totals.total,
+    round_off: roundOff,
+    total: totals.total + roundOff,
     amount_paid: 0,
     notes: data.notes || null,
     terms: data.terms || null,

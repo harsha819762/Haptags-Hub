@@ -84,6 +84,7 @@
         <% } else if (doc.tax_mode === 'inter') { %>
           <div class="row-between"><span>IGST @ <%= rate %>%</span><span><%= h.inr(doc.igst) %></span></div>
         <% } %>
+        <% if (Number(doc.round_off)) { %><div class="row-between"><span>Round off</span><span><%= Number(doc.round_off) < 0 ? '− ' : '' %><%= h.inr(Math.abs(Number(doc.round_off))) %></span></div><% } %>
         <div class="row-between grand"><span>Total</span><span><%= h.inr(doc.total) %></span></div>
         <% if (isInvoice && Number(doc.amount_paid) > 0) { %>
           <div class="row-between"><span>Paid</span><span>− <%= h.inr(doc.amount_paid) %></span></div>

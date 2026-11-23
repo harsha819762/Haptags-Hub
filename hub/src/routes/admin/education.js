@@ -302,7 +302,7 @@ router.post('/students/:id/invoice', loadStudent, async (req, res) => {
     const iid = await createInvoice(trx, {
       client_id: st.id, number: num.number, title: description, issue_date: isDate(req.body.issue_date) ? req.body.issue_date : todayIST(),
       due_date: isDate(req.body.due_date) ? req.body.due_date : addDays(todayIST(), Number(s.edu_due_days) || 7),
-      tax_mode: taxMode, gst_rate: Number(s.edu_gst_rate) || 0, place_of_supply: st.state, terms: s.edu_terms,
+      tax_mode: taxMode, gst_rate: Number(s.edu_gst_rate) || 0, place_of_supply: st.state, terms: s.edu_terms, total_inclusive: amount,
     }, [{ description, sac: s.edu_sac, quantity: 1, rate: E.preTaxRate(amount, { taxMode, gstRate: Number(s.edu_gst_rate), inclusive: true }) }]);
     await issueInvoice(trx, iid);
     await logActivity('client', st.id, req.user.id, 'system', `Invoiced: ${description}`, trx);
