@@ -286,7 +286,7 @@ test('one-off: HTE student invoices are reissued as HTS/26-27/0001… in GST Inv
   assert.match(form, /name="student" value="1"/);
   const student = await db('clients').where({ name: 'New Student' }).first();
   const r = await b.post('/team/gst/docs', {
-    kind: 'invoice', student: '1', action: 'finalise', hub_client_id: String(student.id), issue_date: '2026-11-23', payment_terms: 'Net 7',
+    kind: 'invoice', student: '1', action: 'finalise', hub_client_id: String(student.id), issue_date: require('../src/lib/util').todayIST(), payment_terms: 'Net 7',
     line_item_id: '', line_description: 'Internship fee', line_sac: '999293', line_qty: '1', line_unit: 'Nos', line_rate: '2117.80', line_discount: '', line_gst_rate: '18',
   });
   assert.equal(r.status, 302, r.text.slice(0, 300));
@@ -301,3 +301,28 @@ test('one-off: HTE student invoices are reissued as HTS/26-27/0001… in GST Inv
   assert.match(profilePage, /HTS\/26-27\/0005/);
 });
 const day = (v) => String(v || '').slice(0, 10);
+
+// 24 Nov 2026: the student invoices should be ₹2,500 with GST included, corrected in place.
+test('one-off: HTS student invoices at ₹2,499 are corrected to ₹2,500 with GST included', async () => {
+  const migration = require('../src/migrations/034_student_invoices_2500');
+  const docRow = (n) => db('gst_documents').where({ number: `HTS/26-27/${n}` }).first();
+  // 0001–0003 are unpaid at ₹2,499 (from the earlier test); 0004 was finalised by hand at ₹2,499 too.
+  // Give 0003 a payment so it must be left alone.
+  const three = await docRow('0003');
+  const { recordPayment } = require('../src/lib/gst/payments');
+  const owner = await db('users').where({ role: 'owner' }).first();
+  await recordPayment(three.id, { amount: '500', paid_on: require('../src/lib/util').todayIST(), mode: 'upi', reference: 'T1' }, { id: owner.id, name: 'Owner' });
+  await migration.up(db);
+  const one = await docRow('0001');
+  assert.deepEqual([Number(one.taxable), Number(one.cgst), Number(one.sgst), Number(one.igst), Number(one.round_off), Number(one.total), Number(one.balance), one.status],
+    [211864, 19068, 19068, 0, 0, 250000, 250000, 'unpaid']);
+  const line = await db('gst_document_lines').where({ document_id: one.id }).first();
+  assert.deepEqual([Number(line.rate), Number(line.taxable), Number(line.cgst), Number(line.total)], [211864, 211864, 19068, 250000]);
+  assert.equal(one.number, 'HTS/26-27/0001', 'same number');
+  assert.equal(Number((await docRow('0002')).total), 250000);
+  assert.equal(Number((await docRow('0003')).total), 249900, 'a paid invoice is left alone');
+  assert.match((await db('gst_audit').where({ entity_id: one.id, action: 'corrected' }).first()).summary, /₹2,499\.00 → ₹2,500\.00/);
+  // Running it again changes nothing.
+  await migration.up(db);
+  assert.equal(Number((await db('gst_audit').where({ entity_id: one.id, action: 'corrected' }).count({ n: '*' }).first()).n), 1);
+});
