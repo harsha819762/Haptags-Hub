@@ -1,0 +1,25 @@
+<div class="page-head">
+  <div><h1>Termination letters</h1><div class="sub">Letters ending an employee’s employment, following the Haptags employment agreement. Only owners and admins see this page.</div></div>
+  <div class="actions"><a class="btn" href="/team/terminations/new"><%- h.icon('plus', 16) %> New termination letter</a></div>
+</div>
+
+<div class="card">
+  <% if (!letters.length) { %>
+    <div class="empty"><b>No termination letters</b>Create one with the button above.</div>
+  <% } else { %>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Letter</th><th>Employee</th><th>Basis</th><th>Last working day</th><th>Status</th></tr></thead>
+    <tbody>
+      <% letters.forEach(function (l) { %>
+      <tr>
+        <td><a class="strong mono" href="/team/terminations/<%= l.id %>"><%= l.number || 'Draft' %></a><span class="sub"><%= h.date(l.letter_date) %></span></td>
+        <td><%= l.employee_name %><% if (l.designation) { %><span class="sub"><%= l.designation %></span><% } %></td>
+        <td class="small"><%= REASONS[l.reason] %></td>
+        <td class="nowrap"><%= h.date(l.last_working_day) %></td>
+        <td><span class="badge tone-<%= l.status === 'issued' ? 'green' : 'grey' %>"><%= l.status === 'issued' ? 'Issued' : 'Draft' %></span></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>

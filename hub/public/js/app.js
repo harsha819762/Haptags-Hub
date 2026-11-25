@@ -12,6 +12,17 @@
     if (document.body.classList.contains('nav-open') && !e.target.closest('.sidebar')) document.body.classList.remove('nav-open');
   });
 
+  // Picking a teammate fills the letter's name, and the joining date when it's empty (termination letters).
+  document.addEventListener('change', function (e) {
+    var sel = e.target.closest('[data-fill-name]');
+    if (!sel) return;
+    var o = sel.options[sel.selectedIndex];
+    var name = $('#tl-name');
+    var joined = $('#tl-joined');
+    if (name && o.getAttribute('data-name')) name.value = o.getAttribute('data-name');
+    if (joined && o.getAttribute('data-joined') && !joined.value) joined.value = o.getAttribute('data-joined');
+  });
+
   // Copy to clipboard: data-copy="#inputId" or data-copy-text="literal"
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-copy], [data-copy-text]');

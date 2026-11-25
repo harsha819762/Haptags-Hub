@@ -1,0 +1,67 @@
+<div class="page-head">
+  <div><h1>Payouts</h1><div class="sub">Clients each teammate is assigned to or brought in, the revenue they paid (received, GST excluded), and the payout for the month. Only owners and admins see this page.</div></div>
+  <div class="actions">
+    <a class="btn btn-ghost btn-sm" href="/team/payouts?month=<%= prev %>" aria-label="Previous month">‹</a>
+    <span class="strong" style="min-width:130px;text-align:center"><%= monthName %></span>
+    <a class="btn btn-ghost btn-sm" href="/team/payouts?month=<%= next %>" aria-label="Next month">›</a>
+  </div>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><span class="ic violet"><%- h.icon('payments', 22) %></span><div><b><%= h.inr(totals.payout) %></b><span>Payouts for <%= monthName %></span></div></div>
+  <div class="kpi"><span class="ic blue"><%- h.icon('clients', 22) %></span><div><b><%= h.inr(totals.assignedRevenue) %></b><span>Revenue from assigned clients</span></div></div>
+  <div class="kpi"><span class="ic green"><%- h.icon('trophy', 22) %></span><div><b><%= h.inr(totals.broughtRevenue) %></b><span>Revenue from clients they brought in</span></div></div>
+  <div class="kpi"><span class="ic amber"><%- h.icon('finance', 22) %></span><div><b><%= h.inr(totals.fixed) %> + <%= h.inr(totals.share) %></b><span>Fixed + revenue share</span></div></div>
+</div>
+
+<% if (!people.length) { %>
+  <div class="card"><div class="empty"><b>No assignments yet</b>Assign a teammate to a client below.</div></div>
+<% } %>
+
+<% people.forEach(function (p) { %>
+<section class="card mb-16">
+  <div class="card-head">
+    <h3><span class="avatar avatar-sm"><%= h.initials(p.name) %></span> <%= p.name %><% if (!p.active) { %> <span class="badge tone-grey">Inactive</span><% } %></h3>
+    <span><b><%= h.inr(p.payout) %></b> <span class="muted small">payout for <%= monthName %></span></span>
+  </div>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Client</th><th>Terms</th><th class="num">Revenue · <%= monthName %></th><th class="num">Revenue since start</th><th class="num">Payout</th><th></th></tr></thead>
+    <tbody>
+      <% p.rows.forEach(function (r) { %>
+      <tr class="<%= r.ended ? 'is-cancelled' : '' %>">
+        <td><a class="strong" href="/team/clients/<%= r.client_id %>"><%= r.client_name %></a>
+          <span class="sub"><%= r.kind === 'assigned' ? 'Assigned' : 'Brought in' %> · from <%= h.date(r.start_date) %><%= r.end_date ? ' to ' + h.date(r.end_date) : '' %></span>
+          <% if (r.notes) { %><span class="sub"><%= r.notes %></span><% } %></td>
+        <td class="small"><%= r.kind === 'assigned' ? h.inr(r.fixed_monthly) + ' a month' : Number(r.share_pct) + '% of net revenue' %></td>
+        <td class="num"><%= h.inr(r.revenueMonth) %></td>
+        <td class="num"><%= h.inr(r.revenueAll) %></td>
+        <td class="num strong"><% if (r.kind === 'assigned') { %><%= h.inr(r.fixed.amount) %><% if (r.fixed.days && r.fixed.days < r.fixed.of) { %><span class="sub"><%= r.fixed.days %> of <%= r.fixed.of %> days</span><% } %><% } else { %><%= h.inr(r.share) %><% } %></td>
+        <td class="nowrap">
+          <form method="post" action="/team/payouts/<%= r.id %>/end" class="inline"><%- include('../partials/csrf') %><% if (r.end_date) { %><input type="hidden" name="reopen" value="1"><button class="btn btn-ghost btn-sm" type="submit">Reopen</button><% } else { %><input type="hidden" name="end_date" value="<%= today %>"><button class="btn btn-ghost btn-sm" type="submit" title="End it today">End</button><% } %></form>
+          <form method="post" action="/team/payouts/<%= r.id %>/delete" class="inline" data-confirm="Remove this assignment? Use End instead to keep it in the history."><%- include('../partials/csrf') %><button class="x-btn" aria-label="Remove"><%- h.icon('x', 14) %></button></form>
+        </td>
+      </tr>
+      <% }) %>
+    </tbody>
+    <tfoot><tr><td colspan="2" class="small muted">Fixed <%= h.inr(p.fixed) %> (pay by the 7th of next month) · revenue share <%= h.inr(p.share) %> (within 15 days of receipt)</td>
+      <td class="num"><%= h.inr(p.assignedRevenue + p.broughtRevenue) %></td><td class="num"><%= h.inr(p.assignedAll + p.broughtAll) %></td><td class="num strong"><%= h.inr(p.payout) %></td><td></td></tr></tfoot>
+  </table></div>
+</section>
+<% }) %>
+
+<section class="card card-pad" style="max-width:760px">
+  <h3 class="mt-0">Assign a teammate to a client</h3>
+  <form method="post" action="/team/payouts" novalidate>
+    <%- include('../partials/csrf') %>
+    <div class="form-grid">
+      <div class="field"><label for="pa-user">Teammate</label><select id="pa-user" name="user_id"><option value="">Choose…</option><% staff.forEach(function (u) { %><option value="<%= u.id %>"><%= u.name %></option><% }) %></select></div>
+      <div class="field"><label for="pa-client">Client</label><select id="pa-client" name="client_id"><option value="">Choose…</option><% clients.forEach(function (c) { %><option value="<%= c.id %>"><%= c.name %></option><% }) %></select></div>
+      <div class="field"><label for="pa-kind">Type</label><select id="pa-kind" name="kind"><% Object.keys(KINDS).forEach(function (k) { %><option value="<%= k %>"><%= KINDS[k] %></option><% }) %></select></div>
+      <div class="field"><label for="pa-start">From</label><input id="pa-start" name="start_date" type="date" value="<%= today %>"></div>
+      <div class="field"><label for="pa-fixed">Fixed payout a month (₹)</label><input id="pa-fixed" name="fixed_monthly" type="text" inputmode="decimal" placeholder="5000"><div class="hint">For an assigned client.</div></div>
+      <div class="field"><label for="pa-share">Revenue share (%)</label><input id="pa-share" name="share_pct" type="number" min="1" max="100" step="0.5" value="30"><div class="hint">For a client they brought in.</div></div>
+      <div class="field full"><label for="pa-notes">Notes <span class="muted">(optional)</span></label><input id="pa-notes" name="notes" type="text" maxlength="500" placeholder="e.g. Employment Agreement dated 19 Nov 2026"></div>
+    </div>
+    <button class="btn" type="submit"><%- h.icon('plus', 16) %> Add</button>
+  </form>
+</section>

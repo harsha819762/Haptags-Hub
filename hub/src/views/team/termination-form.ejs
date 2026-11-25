@@ -1,0 +1,33 @@
+<%
+  const err = function (k) { return errors[k] ? '<div class="error">' + h.esc(errors[k]) + '</div>' : ''; };
+  const inv = function (k) { return errors[k] ? 'aria-invalid="true"' : ''; };
+  const v = function (k) { return values[k] || ''; };
+%>
+<div class="crumbs"><a href="/team/terminations">Termination letters</a> / <%= values.id ? 'Edit draft' : 'New' %></div>
+<div class="page-head"><div><h1><%= values.id ? 'Edit draft termination letter' : 'New termination letter' %></h1><div class="sub">Saved as a draft first. Check the PDF, then issue it to number it.</div></div></div>
+
+<% if (Object.keys(errors).length) { %><div class="flash flash-error" role="alert"><%- h.icon('alert') %><span>Please fix the highlighted fields.</span></div><% } %>
+
+<form method="post" action="/team/terminations<%= values.id ? '/' + values.id : '' %>" class="card card-pad" style="max-width:760px" novalidate>
+  <%- include('../partials/csrf') %>
+  <div class="form-grid">
+    <div class="field"><label for="tl-user">Teammate</label>
+      <select id="tl-user" name="user_id" data-fill-name>
+        <option value="">Not on the Team page</option>
+        <% people.forEach(function (p) { %><option value="<%= p.id %>" data-name="<%= p.name %>" data-joined="<%= joined[p.id] || '' %>" <%= String(values.user_id) === String(p.id) ? 'selected' : '' %>><%= p.name %><%= p.is_active ? '' : ' (inactive)' %></option><% }) %>
+      </select></div>
+    <div class="field"><label for="tl-name">Name on the letter</label><input id="tl-name" name="employee_name" type="text" maxlength="190" value="<%= v('employee_name') %>" <%- inv('employee_name') %>><%- err('employee_name') %></div>
+    <div class="field"><label for="tl-desig">Designation</label><input id="tl-desig" name="designation" type="text" maxlength="190" value="<%= v('designation') %>" placeholder="e.g. Business Development Executive"></div>
+    <div class="field"><label for="tl-joined">Date of joining</label><input id="tl-joined" name="joined_on" type="date" value="<%= v('joined_on') %>"></div>
+    <div class="field full"><label for="tl-addr">Address <span class="muted">(optional)</span></label><input id="tl-addr" name="employee_address" type="text" maxlength="500" value="<%= v('employee_address') %>"></div>
+    <div class="field full"><label for="tl-reason">Basis</label>
+      <select id="tl-reason" name="reason" <%- inv('reason') %>><option value="">Choose…</option><% Object.keys(REASONS).forEach(function (k) { %><option value="<%= k %>" <%= values.reason === k ? 'selected' : '' %>><%= REASONS[k] %></option><% }) %></select><%- err('reason') %>
+      <div class="hint">Probation: 7 days’ notice (clause 6.1). After probation: 30 days’ notice or pay in lieu (6.2). Serious misconduct: immediate (6.3).</div></div>
+    <div class="field"><label for="tl-date">Letter date</label><input id="tl-date" name="letter_date" type="date" value="<%= v('letter_date') %>"></div>
+    <div class="field"><label for="tl-lwd">Last working day</label><input id="tl-lwd" name="last_working_day" type="date" value="<%= v('last_working_day') %>" <%- inv('last_working_day') %>><%- err('last_working_day') %></div>
+    <div class="field"><label for="tl-agr">Agreement date <span class="muted">(optional)</span></label><input id="tl-agr" name="agreement_date" type="date" value="<%= v('agreement_date') %>"></div>
+    <div class="field"><label for="tl-resign">Resignation date <span class="muted">(for a resignation)</span></label><input id="tl-resign" name="resignation_date" type="date" value="<%= v('resignation_date') %>" <%- inv('resignation_date') %>><%- err('resignation_date') %></div>
+    <div class="field full"><label for="tl-details">Anything to add <span class="muted">(required for misconduct; printed in the letter)</span></label><textarea id="tl-details" name="details" rows="3" <%- inv('details') %>><%= v('details') %></textarea><%- err('details') %></div>
+  </div>
+  <div class="form-actions"><button class="btn" type="submit">Save draft</button><a class="btn btn-ghost" href="/team/terminations">Cancel</a></div>
+</form>

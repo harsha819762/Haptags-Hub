@@ -133,7 +133,7 @@ class Letter {
   }
 
   terms() {
-    this.label('Terms and conditions');
+    this.label(this.c.termsLabel || 'Terms and conditions');
     this.c.terms.forEach((t, i) => {
       const body = t.heading ? `${t.heading}: ${t.text}` : t.text;
       const h = this.height(body, W - 20, 'Regular', 9) + 2;

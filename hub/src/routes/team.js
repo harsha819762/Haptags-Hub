@@ -52,6 +52,7 @@ router.use(async (req, res, next) => {
     ['/team/chat/meetings', 'video', 'Meetings'],
     ['/team/leave', 'clock', 'Leave', false, leaveWaiting],
     ['/team/people', 'team', 'Team'],
+    ...(['owner', 'admin'].includes(req.user.role) ? [['/team/payouts', 'payments', 'Payouts'], ['/team/terminations', 'alert', 'Termination letters']] : []),
   ];
   next();
 });
@@ -851,6 +852,8 @@ router.get('/billing/:id', async (req, res, next) => {
 });
 
 router.use('/people', require('./team-people'));
+router.use('/payouts', requireAdmin, require('./team-payouts'));
+router.use('/terminations', requireAdmin, require('./team-terminations'));
 router.use('/sales', require('./team-sales'));
 router.use('/leave', require('./team-leave'));
 router.use('/calendar', require('./team-calendar'));

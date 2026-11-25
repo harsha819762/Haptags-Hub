@@ -1,0 +1,25 @@
+<div class="crumbs"><a href="/team/terminations">Termination letters</a> / <%= l.number || 'Draft' %></div>
+<div class="page-head">
+  <div><h1>Termination letter <span class="mono" style="font-size:.7em"><%= l.number || '(draft)' %></span></h1><div class="sub"><%= l.employee_name %> · <%= REASONS[l.reason] %> · last working day <%= h.date(l.last_working_day) %></div></div>
+  <div class="actions">
+    <a class="btn btn-ghost" href="/team/terminations/<%= l.id %>/pdf" target="_blank" rel="noopener"><%- h.icon('external', 16) %> <%= l.status === 'issued' ? 'View PDF' : 'Preview PDF' %></a>
+    <% if (l.status === 'issued') { %>
+      <a class="btn" href="/team/terminations/<%= l.id %>/pdf?download=1"><%- h.icon('download', 16) %> Download</a>
+    <% } else { %>
+      <a class="btn btn-ghost" href="/team/terminations/<%= l.id %>/edit"><%- h.icon('edit', 16) %> Edit</a>
+      <form method="post" action="/team/terminations/<%= l.id %>/issue" class="inline" data-confirm="Issue this letter to <%= l.employee_name %>? It gets a number and can no longer be edited."><%- include('../partials/csrf') %><button class="btn" type="submit"><%- h.icon('lock', 16) %> Issue</button></form>
+      <form method="post" action="/team/terminations/<%= l.id %>/delete" class="inline" data-confirm="Delete this draft?"><%- include('../partials/csrf') %><button class="btn btn-danger" type="submit"><%- h.icon('trash', 15) %></button></form>
+    <% } %>
+  </div>
+</div>
+<div class="card card-pad" style="max-width:760px">
+  <dl class="small">
+    <dt class="muted">Employee</dt><dd class="strong"><%= l.employee_name %><%= l.designation ? ', ' + l.designation : '' %></dd>
+    <% if (l.joined_on) { %><dt class="muted">Date of joining</dt><dd><%= h.date(l.joined_on) %></dd><% } %>
+    <dt class="muted">Letter date</dt><dd><%= h.date(l.letter_date) %></dd>
+    <dt class="muted">Last working day</dt><dd><%= h.date(l.last_working_day) %></dd>
+    <% if (l.details) { %><dt class="muted">Added to the letter</dt><dd><%= l.details %></dd><% } %>
+    <dt class="muted">Status</dt><dd><%= l.status === 'issued' ? 'Issued ' + h.dateTime(l.issued_at) + ', signed by ' + (l.signatory_name || '') : 'Draft, not yet issued' %></dd>
+  </dl>
+  <p class="small muted mb-0">The letter covers the final settlement, the revenue share for 3 months after leaving, return of property, confidentiality and the 12-month non-solicitation, as in the employment agreement.</p>
+</div>
