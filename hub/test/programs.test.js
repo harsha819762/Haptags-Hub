@@ -326,3 +326,26 @@ test('one-off: HTS student invoices at ₹2,499 are corrected to ₹2,500 with G
   await migration.up(db);
   assert.equal(Number((await db('gst_audit').where({ entity_id: one.id, action: 'corrected' }).count({ n: '*' }).first()).n), 1);
 });
+
+// 25 Nov 2026: HTS/26-27/0006 goes back to ₹2,499, what the student paid.
+test('one-off: HTS/26-27/0006 is corrected back to ₹2,499, and a ₹2,499 payment then settles it', async () => {
+  const migration = require('../src/migrations/035_hts_0006_2499');
+  const { recordPayment } = require('../src/lib/gst/payments');
+  // The test data has no 0006, so stand one in: 0002 at ₹2,500, renumbered for the test.
+  const src = await db('gst_documents').where({ number: 'HTS/26-27/0002' }).first();
+  assert.equal(Number(src.total), 250000);
+  const triggers = require('../src/lib/gst/triggers');
+  await triggers.dropTriggers(db);
+  await db('gst_documents').where({ id: src.id }).update({ number: 'HTS/26-27/0006' });
+  await triggers.createTriggers(db);
+  const owner = await db('users').where({ role: 'owner' }).first();
+  await recordPayment(src.id, { amount: '2499', paid_on: require('../src/lib/util').todayIST(), mode: 'upi', reference: 'T6' }, { id: owner.id, name: 'Owner' });
+  assert.equal((await db('gst_documents').where({ id: src.id }).first()).status, 'partially_paid');
+  await migration.up(db);
+  const d = await db('gst_documents').where({ id: src.id }).first();
+  assert.deepEqual([Number(d.taxable), Number(d.cgst), Number(d.sgst), Number(d.total), Number(d.balance), d.status], [211780, 19060, 19060, 249900, 0, 'paid']);
+  // The other invoices keep ₹2,500, and running it again changes nothing.
+  assert.equal(Number((await db('gst_documents').where({ number: 'HTS/26-27/0001' }).first()).total), 250000);
+  await migration.up(db);
+  assert.equal(Number((await db('gst_audit').where({ entity_id: src.id, action: 'corrected' }).count({ n: '*' }).first()).n), 2);
+});
