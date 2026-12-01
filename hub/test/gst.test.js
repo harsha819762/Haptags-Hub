@@ -608,4 +608,22 @@ test('one-off: the cancelled LVS 0001 is removed and CMR becomes HTG/26-27/0001'
   assert.equal((await db.raw("select name from sqlite_master where type = 'trigger' and name like 'gst_%'")).length, 4);
   await swap.up(db);
   assert.equal((await docRow(lvsId)).number, 'HTG/26-27/0001', 'running it again changes nothing');
+
+  // 1 Dec: KNBR Interiors' invoice was issued as 0003; the cancelled CMR 0002 goes and KNBR becomes 0002.
+  const knbrHub = idFrom((await b.post('/admin/clients', { name: 'KNBR INTERIORS', state: 'Karnataka', city: 'Bengaluru', country: 'India' })).location);
+  await b.get('/team/gst/docs/new?kind=invoice');
+  const knbrId = idFrom((await b.post('/team/gst/docs', { kind: 'invoice', action: 'finalise', hub_client_id: knbrHub, issue_date: today, ...lines([{ rate: '20000' }]) })).location);
+  assert.equal((await docRow(knbrId)).number, 'HTG/26-27/0003');
+  const third = require('../src/migrations/037_gst_knbr_second');
+  await third.up(db);
+  assert.equal(await docRow(cmr.id), undefined, 'the cancelled CMR invoice is gone');
+  assert.equal(await db('gst_document_lines').where({ document_id: cmr.id }).first(), undefined);
+  assert.deepEqual([(await docRow(knbrId)).number, (await docRow(knbrId)).seq], ['HTG/26-27/0002', 2]);
+  assert.equal((await docRow(lvsId)).number, 'HTG/26-27/0001');
+  assert.equal(await previewNumber('HTG', today), 'HTG/26-27/0003');
+  assert.match((await db('gst_audit').where({ entity_id: knbrId, action: 'renumbered' }).first()).summary, /from HTG\/26-27\/0003 to HTG\/26-27\/0002/);
+  assert.ok(listBackups().some((k) => k.name.startsWith('gst-before-knbr-second-')));
+  assert.equal((await db.raw("select name from sqlite_master where type = 'trigger' and name like 'gst_%'")).length, 4);
+  await third.up(db);
+  assert.equal((await docRow(knbrId)).number, 'HTG/26-27/0002', 'running it again changes nothing');
 });
