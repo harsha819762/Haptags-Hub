@@ -70,7 +70,7 @@ test('Shankom AI is set up: two daily-update projects with their deliverables an
   assert.match(c.sheet_token, /^[a-f0-9]{32}$/);
   const projects = await db('projects').where({ client_id: c.id }).orderBy('id');
   assert.deepEqual(projects.map((p) => [String(p.start_date).slice(0, 10), String(p.due_date).slice(0, 10), Boolean(p.daily_updates)]), [
-    ['2026-12-02', '2027-01-15', true], ['2026-12-02', '2027-01-01', true],
+    ['2026-12-02', '2027-01-15', true], ['2026-12-02', '2026-12-31', true],
   ]);
   assert.match(projects[0].name, /monday\.com/);
   assert.match(projects[1].name, /HubSpot/);
@@ -83,7 +83,15 @@ test('Shankom AI is set up: two daily-update projects with their deliverables an
   assert.ok(!plan.some((t) => /2026-12-25|2027-01-01/.test(String(t.due_date))), 'no tasks on the two buffer days');
   await require('../src/migrations/039_shankom_monday_plan').up(db);
   assert.equal(Number((await db('project_tasks').where({ project_id: projects[0].id }).count({ n: '*' }).first()).n), 31, 'running it again adds nothing');
-  assert.equal(Number((await db('project_tasks').where({ project_id: projects[1].id }).count({ n: '*' }).first()).n), 5);
+  // 040: the CRM follows its own plan: 21 working days, D1 on 2 Dec to D21 on 31 Dec, with the notes kept.
+  const crm = await db('project_tasks').where({ project_id: projects[1].id }).orderBy('due_date');
+  assert.equal(crm.length, 21);
+  assert.deepEqual([crm[0].title, String(crm[0].due_date).slice(0, 10)], ['D1 · Scope & architecture', '2026-12-02']);
+  assert.deepEqual([crm[20].title, String(crm[20].due_date).slice(0, 10), crm[20].priority], ['D21 · Deploy, UAT & handover', '2026-12-31', 'high']);
+  assert.match(crm.find((t) => t.title.startsWith('D11 ·')).description, /Note: DLT approval can take 1–2 weeks/);
+  assert.ok(!crm.some((t) => /2026-12-25/.test(String(t.due_date))), 'no task on the buffer day');
+  await require('../src/migrations/040_shankom_crm_plan').up(db);
+  assert.equal(Number((await db('project_tasks').where({ project_id: projects[1].id }).count({ n: '*' }).first()).n), 21, 'running it again adds nothing');
   world.projects = projects;
   // Running it again adds nothing.
   await require('../src/migrations/038_client_sheets_shankom').up(db);
@@ -110,8 +118,8 @@ test('the sheet links give projects, deliverables and client updates as CSV, nev
   assert.match(projects, /,Yes,\d{4}-\d{2}-\d{2} \d{2}:\d{2},Yes\r\n/, 'updated today');
   const deliverables = await (await fetch(`${base}/sheets/${t}/deliverables.csv`)).text();
   assert.match(deliverables, /D1 · Planning & scope,2026-12-02,To do/);
-  assert.match(deliverables, /Requirements, data model and UI design/, 'the CRM keeps its own deliverables');
-  assert.equal(deliverables.trim().split('\r\n').length, 1 + 31 + 5);
+  assert.match(deliverables, /CRM tool \(like HubSpot\),D1 · Scope & architecture,2026-12-02,To do/, 'the CRM keeps its own deliverables');
+  assert.equal(deliverables.trim().split('\r\n').length, 1 + 31 + 21);
   for (const p of [`/sheets/${'0'.repeat(32)}/updates.csv`, `/sheets/${t}/secrets.csv`, '/sheets/abc/updates.csv']) assert.equal((await fetch(base + p)).status, 404, p);
 });
 
