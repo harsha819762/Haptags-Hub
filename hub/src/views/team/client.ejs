@@ -87,6 +87,29 @@
       </form>
       <% } %>
     </section>
+    <% if (manage) { %>
+    <section class="card" id="sheet">
+      <div class="card-head"><h3>Google Sheet &amp; daily updates</h3><% if (client.sheet_url) { %><a class="small" href="<%= client.sheet_url %>" target="_blank" rel="noopener">Open sheet</a><% } %></div>
+      <form method="post" action="/team/clients/<%= client.id %>/sheet" class="card-body">
+        <%- include('../partials/csrf') %>
+        <div class="field"><label for="sh-url">Client’s Google Sheet</label><input id="sh-url" name="sheet_url" type="url" value="<%= client.sheet_url || '' %>" placeholder="https://docs.google.com/spreadsheets/d/…"></div>
+        <% if (projects.length) { %><div class="field"><label>Daily updates required</label>
+          <% projects.forEach(function (pr) { %><label class="check"><input type="checkbox" name="daily" value="<%= pr.id %>" <%= pr.daily_updates ? 'checked' : '' %>> <%= pr.name %></label><% }) %>
+          <div class="hint">Owners and admins are reminded after 6 pm when one of these has no client update that day.</div></div><% } %>
+        <button class="btn btn-sm" type="submit">Save</button>
+        <% if (sheetBase) { %><button class="btn btn-ghost btn-sm" type="submit" name="new_links" value="1" data-confirm-click="Make new links? The formulas already in the sheet will stop working until you paste the new ones.">New links</button><% } %>
+      </form>
+      <% if (sheetBase) { %>
+      <div class="card-body" style="border-top:1px solid var(--border)">
+        <p class="small muted mt-0">Paste each formula into cell A1 of its own tab in the sheet. Google refreshes them about once an hour. Only updates for the client are included, never internal notes.</p>
+        <% [['projects', 'Projects'], ['deliverables', 'Deliverables'], ['updates', 'Daily updates']].forEach(function (f) { const formula = '=IMPORTDATA("' + sheetBase + '/' + f[0] + '.csv")'; %>
+        <div class="field"><label class="small" for="sh-<%= f[0] %>">Tab “<%= f[1] %>”</label>
+          <div class="row" style="flex-wrap:nowrap"><input id="sh-<%= f[0] %>" type="text" readonly class="mono small" value="<%= formula %>"><button class="btn btn-ghost btn-sm" type="button" data-copy="#sh-<%= f[0] %>">Copy</button></div></div>
+        <% }) %>
+      </div>
+      <% } %>
+    </section>
+    <% } %>
     <section class="card">
       <div class="card-head"><h3>Haptags contacts</h3><span class="muted small">what this client can see &amp; message</span></div>
       <% if (!contacts.length) { %><div class="empty" style="padding:22px">No one assigned, so the client can’t start a chat.</div><% } %>

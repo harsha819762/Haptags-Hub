@@ -74,6 +74,7 @@ const DEFAULTS = {
   lead_api_key: '',
   automation_last_run: '',
   holidays_synced_at: '',
+  daily_update_reminded: '', // the IST date the missing-daily-update reminder last went out
 };
 
 // The cache is loaded at startup and reloaded after every write, so getSettings() never has to

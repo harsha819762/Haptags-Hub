@@ -272,6 +272,27 @@ router.post('/clients/:id/projects', requireAccess('projects'), async (req, res,
   res.redirect(`/team/clients/${client.id}`);
 });
 
+// The client's Google Sheet: its link, the secret CSV links it pulls, and which projects get daily updates.
+router.post('/clients/:id/sheet', requireAccess('clients'), async (req, res, next) => {
+  const client = await db('clients').where({ id: int(req.params.id, 0) }).first();
+  if (!client) return next();
+  const url = str(req.body.sheet_url, 500) || '';
+  if (url && !/^https:\/\/docs\.google\.com\/spreadsheets\//.test(url)) {
+    req.flash('error', 'Paste the Google Sheet link, starting https://docs.google.com/spreadsheets/.');
+    return res.redirect(`/team/clients/${client.id}#sheet`);
+  }
+  const S = require('../lib/sheets');
+  const patch = { sheet_url: url || null, updated_at: nowSql() };
+  if (req.body.new_links || (url && !client.sheet_token)) patch.sheet_token = S.newToken();
+  await db('clients').where({ id: client.id }).update(patch);
+  const daily = new Set([].concat(req.body.daily || []).map((x) => int(x, 0)));
+  for (const p of await db('projects').where({ client_id: client.id }).select('id', 'daily_updates')) {
+    if (Boolean(p.daily_updates) !== daily.has(p.id)) await db('projects').where({ id: p.id }).update({ daily_updates: daily.has(p.id), updated_at: nowSql() });
+  }
+  req.flash('success', req.body.new_links && client.sheet_token ? 'New links made. Update the formulas in the sheet; the old links no longer work.' : 'Google Sheet settings saved.');
+  res.redirect(`/team/clients/${client.id}#sheet`);
+});
+
 // Which Haptags people this client can see and message.
 router.post('/clients/:id/contacts', requireAccess('clients'), async (req, res, next) => {
   const client = await db('clients').where({ id: int(req.params.id, 0) }).first();
@@ -308,7 +329,8 @@ router.get('/clients/:id', async (req, res, next) => {
   const access = {};
   members.forEach((m) => { (access[m.user_id] = access[m.user_id] || []).push({ id: m.id, name: m.name }); });
   const groupId = await ensureClientGroup(client.id);
-  res.render('team/client', { access, groupId, canOpenChat: can(req.user, 'clients') || contacts.some((c) => c.id === req.user.id), title: client.name, client, projects, invoices, docs, people, contacts, staffOptions, DOC_LABEL, inviteLink: takeInvite(req), manage: can(req.user, 'clients') });
+  const sheetBase = client.sheet_token ? `${require('../config').baseUrl}/sheets/${client.sheet_token}` : null;
+  res.render('team/client', { access, groupId, sheetBase, canOpenChat: can(req.user, 'clients') || contacts.some((c) => c.id === req.user.id), title: client.name, client, projects, invoices, docs, people, contacts, staffOptions, DOC_LABEL, inviteLink: takeInvite(req), manage: can(req.user, 'clients') });
 });
 
 // ---- Projects ----

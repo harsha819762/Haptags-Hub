@@ -111,6 +111,7 @@ if (process.env.ENABLE_ADMIN === '1') {
 }
 app.use('/invoices', requireStaff, (req, res) => res.redirect(`/team/gst${req.url === '/' ? '' : req.url}`)); // GST Invoices moved into the company view
 app.get('/', (req, res) => res.redirect(homeFor(req.user)));
+app.use(require('./routes/sheets')); // CSV links that clients' Google Sheets pull
 app.use(require('./routes/public'));
 app.use(require('./routes/auth'));
 app.use('/team', requireStaff, require('./routes/team'));

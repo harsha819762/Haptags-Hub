@@ -82,7 +82,7 @@
 <div class="split">
   <div class="stack">
     <section class="card">
-      <div class="card-head"><h3>Updates for the client</h3></div>
+      <div class="card-head"><h3>Updates for the client</h3><% if (project.daily_updates) { const today = h.today(); const done = updates.some(function (u) { return u.client_visible && h.ist(u.created_at).date === today; }); %><span class="badge tone-<%= done ? 'green' : 'amber' %>"><%= done ? 'Today’s update posted' : 'Daily update due today' %></span><% } %></div>
       <form method="post" action="/team/projects/<%= project.id %>/updates" class="card-body" style="border-bottom:1px solid var(--border)">
         <%- include('../partials/csrf') %>
         <div class="field"><textarea name="body" rows="3" placeholder="e.g. Homepage is live on staging — please review." aria-label="Update"></textarea></div>

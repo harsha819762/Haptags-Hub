@@ -104,6 +104,7 @@ async function runAutomations() {
       lmsCertificates: await syncCertificates(),
       holidays: await require('./holidays').syncIfStale(),
       gstBackup: await require('./gst/backup').dailyBackup(),
+      dailyUpdatesMissing: await require('./sheets').remindMissing(),
     };
     await setSettings({ automation_last_run: nowSql() });
     return result;
