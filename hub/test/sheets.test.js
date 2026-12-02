@@ -161,6 +161,10 @@ test('Nikhil opens a project from his dashboard and sees the plan week by week',
   await b.login('nikhil@shankom.test', 'client-password-1');
   const home = (await b.get('/portal')).text;
   assert.match(home, new RegExp(`href="/portal/projects/${world.projects[0].id}"`));
+  assert.match(home, new RegExp(`<body data-rt="user" data-uid="${r.id}">`), 'live calls and messages reach the client portal');
+  const team = new Browser();
+  await team.login('owner@test.local', 'owner-password-1');
+  assert.match((await team.get('/team')).text, /<body data-rt="user" data-uid="\d+">/, 'and the Team pages');
   const page = await b.get(`/portal/projects/${world.projects[0].id}`);
   assert.equal(page.status, 200);
   assert.match(page.text, /Week 1 · 2 Dec – 4 Dec/);

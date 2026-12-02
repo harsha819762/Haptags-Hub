@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en-IN" data-chat-base="<%= locals.chatBase || '/portal/chat' %>">
 <head><script src="/static/js/theme-init.js"></script><%- include('../partials/head') %></head>
-<body>
+<body data-rt="user" data-uid="<%= locals.user ? locals.user.id : '' %>">
 <div class="shell">
   <aside class="sidebar" aria-label="Navigation">
     <a class="brand" href="<%= locals.isTeam ? '/team' : '/portal' %>"><img src="/static/img/haptags-mark-light.webp" alt=""><span><b>HAPTAGS</b><small><%= locals.brandSub || 'Client Portal' %></small></span></a>

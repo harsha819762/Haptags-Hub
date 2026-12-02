@@ -106,15 +106,71 @@
     box.appendChild(el);
     while (box.children.length > 4) box.removeChild(box.firstChild);
     var timer = setTimeout(close, opts.sticky ? 45000 : 7000);
-    function close() { clearTimeout(timer); if (el.parentNode) el.parentNode.removeChild(el); }
+    function close() {
+      clearTimeout(timer);
+      if (el.parentNode) el.parentNode.removeChild(el);
+      if (opts.onClose) { var f = opts.onClose; opts.onClose = null; f(); }
+    }
     return { close: close };
   }
 
-  // ---------- Sound: a short two-tone chime, made on the fly (no audio files) ----------
+  // ---------- Sound: made on the fly with Web Audio (no audio files) ----------
+  // Browsers only allow sound after the person has tapped or clicked the page once, so the first
+  // tap, click or key press unlocks it for the rest of the visit.
   var audioCtx = null;
-  function chime(times) {
+  function ctx() {
     try {
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) { audioCtx = null; }
+    return audioCtx;
+  }
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+    document.addEventListener(ev, function unlock() { ctx(); document.removeEventListener(ev, unlock, true); }, true);
+  });
+
+  /** One soft note: frequency, start offset (s), length (s), loudness, waveform. */
+  function note(a, freq, at, len, vol, type) {
+    var o = a.createOscillator(); var g = a.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    var t = a.currentTime + at;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + len + 0.02);
+  }
+
+  /** New message: a short, bright two-note "pop", like a messaging app. */
+  function messageSound() {
+    var a = ctx();
+    if (!a) return;
+    note(a, 1174.7, 0, 0.11, 0.16, 'triangle');
+    note(a, 1567.98, 0.09, 0.16, 0.14, 'triangle');
+  }
+
+  /** Incoming call: a ringtone that repeats (and vibrates phones) until stopped, at most 45 seconds. */
+  var ringing = null;
+  function ringtone() {
+    stopRing();
+    var a = ctx();
+    var round = function () {
+      if (a) [[1318.5, 0], [1568, 0.14], [2093, 0.28], [1568, 0.42], [1318.5, 0.9], [1568, 1.04], [2093, 1.18], [1568, 1.32]]
+        .forEach(function (n) { note(a, n[0], n[1], 0.22, 0.2, 'sine'); note(a, n[0] / 2, n[1], 0.22, 0.06, 'triangle'); });
+      if (navigator.vibrate) { try { navigator.vibrate([400, 200, 400]); } catch (e) { /* not allowed */ } }
+    };
+    round();
+    var every = setInterval(round, 3000);
+    var limit = setTimeout(stopRing, 45000);
+    ringing = { every: every, limit: limit };
+  }
+  function stopRing() {
+    if (!ringing) return;
+    clearInterval(ringing.every); clearTimeout(ringing.limit); ringing = null;
+    if (navigator.vibrate) { try { navigator.vibrate(0); } catch (e) { /* not allowed */ } }
+  }
+
+  /** A short two-tone chime for reminders and the meeting lobby. */
+  function chime(times) {
+    try {
+      if (!ctx()) return;
       var now = audioCtx.currentTime;
       for (var i = 0; i < (times || 1); i += 1) {
         [880, 1320].forEach(function (f, j) {
@@ -128,11 +184,11 @@
     } catch (e) { /* sound is optional */ }
   }
 
-  var HubRT = window.HubRT = { Channel: Channel, post: post, toast: toast, chime: chime, csrf: csrf, activeChannel: null };
+  var HubRT = window.HubRT = { Channel: Channel, post: post, toast: toast, chime: chime, messageSound: messageSound, ringtone: ringtone, stopRing: stopRing, csrf: csrf, activeChannel: null };
 
   // ---------- Team member pages: notifications, badges, presence ----------
   var body = document.body;
-  if (body.getAttribute('data-rt') !== 'staff') return;
+  if (!/^(staff|user)$/.test(body.getAttribute('data-rt') || '') || !body.getAttribute('data-uid')) return;
   var me = Number(body.getAttribute('data-uid'));
   var baseTitle = document.title;
   var missed = 0;
@@ -186,16 +242,17 @@
       if (watching) return;
       if (HubRT.activeChannel !== d.channelId) badge('chat', 1);
       if (m.kind === 'call') return; // the call.ring event handles calls
+      messageSound();
       var href = (document.documentElement.getAttribute('data-chat-base') || '/admin/chat') + '/' + d.channelId;
       if (HubRT.activeChannel !== d.channelId) toast({ title: m.userName, body: preview(m), href: href });
       notify(m.userName, preview(m), href, 'chat-' + d.channelId);
     },
     'call.ring': function (d) {
       toast({
-        title: d.by + ' is calling', body: d.title, sticky: true, tone: 'call',
+        title: d.by + ' is calling', body: d.title, sticky: true, tone: 'call', onClose: stopRing,
         actions: [{ label: 'Join', href: d.url, primary: true, tone: 'green', newTab: true }, { label: 'Dismiss' }],
       });
-      chime(3);
+      ringtone();
       notify(d.by + ' is calling', 'Click to join ' + d.title, d.url, 'call');
     },
     'meeting.soon': function (d) {
