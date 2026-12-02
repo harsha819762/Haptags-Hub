@@ -136,10 +136,20 @@ test('a client person only sees the projects they were invited for', async () =>
 
 test('clients have no Projects section, no tasks and no approvals', async () => {
   const paru = await signIn('paru@lvs.test', 'client-password-1');
-  for (const p of ['/portal/projects', `/portal/projects/${world.web}`, '/portal/projects/new']) {
+  // There is no Projects list, and a project outside their access goes to the dashboard.
+  for (const p of ['/portal/projects', `/portal/projects/${world.app}`, `/portal/projects/${world.secret}`, '/portal/projects/new']) {
     const r = await paru.get(p);
     assert.equal(r.status, 302, p); assert.equal(r.location, '/portal', p);
   }
+  // Their own project opens read-only: progress, the plan and updates; no uploads, board or approvals.
+  const page = await paru.get(`/portal/projects/${world.web}`);
+  assert.equal(page.status, 200);
+  assert.match(page.text, /LVS Website/);
+  assert.match(page.text, /The plan/);
+  assert.match(page.text, /Build homepage/);
+  assert.match(page.text, /In review/);
+  assert.doesNotMatch(page.text, /data-upload|Review &amp; approve|Add link/);
+  assert.match((await paru.get('/portal')).text, new RegExp(`href="/portal/projects/${world.web}"`), 'the dashboard card opens it');
   for (const p of [`/portal/tasks/${world.task}`, '/portal/billing/new', '/portal/calendar']) assert.equal((await paru.get(p)).status, 404, p);
   await paru.get('/portal');
   for (const p of [`/portal/tasks/${world.task}/approve`, `/portal/projects/${world.web}/tasks`, `/portal/projects/${world.web}/files`]) assert.equal((await paru.post(p)).status, 404, p);

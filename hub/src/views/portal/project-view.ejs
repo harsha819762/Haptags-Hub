@@ -1,0 +1,70 @@
+<%
+  const done = project.status === 'completed';
+  const STATUS = { todo: ['To do', 'grey'], doing: ['In progress', 'amber'], review: ['In review', 'blue'], done: ['Done', 'green'] };
+%>
+<div class="crumbs"><a href="/portal">Overview</a> / <%= project.name %></div>
+<div class="page-head">
+  <div><h1><%= project.name %> <%- h.badge(project.status) %></h1>
+    <div class="sub"><%= [project.start_date && 'Started ' + h.date(project.start_date), project.due_date && 'target ' + h.date(project.due_date)].filter(Boolean).join(' · ') %></div></div>
+  <div class="actions"><a class="btn btn-ghost" href="/portal/tickets/new?project_id=<%= project.id %>">Request a change</a></div>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><span class="ic blue"><%- h.icon('projects', 22) %></span><div><b><%= project.progress %>%</b><span>Complete</span></div></div>
+  <div class="kpi"><span class="ic green"><%- h.icon('check', 22) %></span><div><b><%= steps.done %> of <%= steps.total %></b><span>Steps done</span></div></div>
+  <div class="kpi"><span class="ic amber"><%- h.icon('clock', 22) %></span><div><b><%= done ? 'Delivered' : daysLeft === null ? '—' : daysLeft < 0 ? Math.abs(daysLeft) + ' days over' : daysLeft + ' days' %></b><span><%= done ? 'Project complete' : 'Until the target date' %></span></div></div>
+  <div class="kpi"><span class="ic violet"><%- h.icon('calendar', 22) %></span><div><b class="kpi-text"><%= next ? next.title : 'All steps done' %></b><span><%= next ? (next.due_date ? 'Next up · ' + h.date(next.due_date) : 'Next up') : 'Nothing left on the plan' %></span></div></div>
+</div>
+
+<section class="card card-pad mb-16">
+  <div class="row-between mb-8"><b>Overall progress</b><b><%= project.progress %>%</b></div>
+  <div class="progress <%= done ? 'done' : '' %>" style="height:12px"><span style="width:<%= project.progress %>%"></span></div>
+  <% if (project.description) { %><p class="small muted mb-0 mt-8"><%= project.description %></p><% } %>
+</section>
+
+<div class="split">
+  <div class="stack">
+    <section class="card" id="plan">
+      <div class="card-head"><h3>The plan</h3><span class="muted small"><%= steps.done %> of <%= steps.total %> done</span></div>
+      <% if (!weeks.length) { %><div class="empty" style="padding:26px"><b>The plan will appear here</b>The team is setting it up.</div><% } %>
+      <% weeks.forEach(function (w) { const wDone = w.tasks.filter(function (t) { return t.status === 'done'; }).length; %>
+      <div class="plan-week">
+        <div class="plan-week-head"><b><%= w.label %></b><span class="muted small"><%= wDone %> of <%= w.tasks.length %> done</span></div>
+        <% w.tasks.forEach(function (t) { const s = STATUS[t.status] || [t.status, 'grey']; const late = t.status !== 'done' && t.due_date && String(t.due_date).slice(0, 10) < today; const isToday = t.due_date && String(t.due_date).slice(0, 10) === today; %>
+        <details class="plan-row <%= isToday ? 'is-today' : '' %> <%= t.status === 'done' ? 'is-done' : '' %>">
+          <summary>
+            <span class="plan-date"><%= t.due_date ? h.date(t.due_date).replace(/ \d{4}$/, '') : '—' %><% if (isToday) { %><em>Today</em><% } %></span>
+            <span class="plan-title"><%= t.title %></span>
+            <span class="plan-status"><% if (late) { %><span class="badge tone-red">Late</span> <% } %><span class="badge tone-<%= s[1] %>"><%= s[0] %></span></span>
+          </summary>
+          <% if (t.description) { %><div class="plan-desc small"><%- h.nl2br(t.description) %></div><% } %>
+        </details>
+        <% }) %>
+      </div>
+      <% }) %>
+    </section>
+  </div>
+  <div class="stack">
+    <section class="card" id="updates">
+      <div class="card-head"><h3>Updates from the team</h3><span class="muted small"><%= updates.length %></span></div>
+      <div class="card-body">
+        <% if (!updates.length) { %><p class="muted small mb-0">Daily updates from the team will appear here.</p><% } else { %>
+        <ul class="timeline"><% updates.forEach(function (u) { %><li class="k-email"><div class="meta"><%= u.user_name || 'Haptags' %> · <%= h.dateTime(u.created_at) %></div><div class="body"><%= u.body %></div></li><% }) %></ul><% } %>
+      </div>
+    </section>
+    <% if (files.length || links.length) { %>
+    <section class="card" id="files">
+      <div class="card-head"><h3>Files &amp; links</h3></div>
+      <ul class="list">
+        <% files.forEach(function (f) { %><li><span class="ic blue ficon"><%- h.icon(f.url ? 'link' : 'paperclip', 15) %></span><div class="grow"><a class="title" href="<%= f.url || '/portal/files/' + f.id %>" <%- f.url ? 'target="_blank" rel="noopener noreferrer"' : '' %>><%= f.label %></a><span class="meta"><%= h.ago(f.created_at) %></span></div></li><% }) %>
+        <% links.forEach(function (l) { %><li><span class="ic blue ficon"><%- h.icon('link', 15) %></span><div class="grow"><a class="title" href="<%= l.url %>" target="_blank" rel="noopener noreferrer"><%= l.label %></a><span class="meta">Link from Haptags</span></div></li><% }) %>
+      </ul>
+    </section>
+    <% } %>
+    <% if (invoices.length) { %>
+    <section class="card"><div class="card-head"><h3>Invoices</h3></div><ul class="list">
+      <% invoices.forEach(function (i) { %><li><div class="grow"><a class="title mono" href="/i/<%= i.public_token %>"><%= i.number %></a><span class="meta"><%= h.date(i.issue_date) %></span></div><span class="small"><%= h.inrShort(i.total) %></span><%- h.badge(i.status) %></li><% }) %>
+    </ul></section>
+    <% } %>
+  </div>
+</div>

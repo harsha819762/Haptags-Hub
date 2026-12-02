@@ -381,6 +381,22 @@ select.sel-sm.tone-grey { background-color: var(--grey-bg); color: var(--grey); 
 .proj-sec { margin-top: 20px; padding-top: 16px; border-top: 1px dashed var(--border); }
 .proj-sec h3 { font-size: 12px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); margin: 0 0 10px; font-family: var(--font-body); font-weight: 700; }
 .proj-foot { padding: 14px 22px 18px; }
+.proj-head h2 a { color: inherit; }
+.kpi .kpi-text { font-size: 15px; line-height: 1.3; }
+/* The client's project page: the plan, week by week */
+.plan-week { border-top: 1px solid var(--border); }
+.plan-week-head { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 18px 6px; }
+.plan-row { border-top: 1px dashed var(--border); }
+.plan-row > summary { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 18px; cursor: pointer; list-style: none; }
+.plan-row > summary::-webkit-details-marker { display: none; }
+.plan-row > summary:hover { background: var(--blue-50); }
+.plan-date { font-size: 12.5px; color: var(--text-3); display: grid; }
+.plan-date em { font-style: normal; font-weight: 700; color: var(--blue); font-size: 11px; }
+.plan-title { font-weight: 600; }
+.plan-row.is-done .plan-title { color: var(--text-3); }
+.plan-row.is-today { background: var(--blue-50); }
+.plan-status { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.plan-desc { padding: 0 18px 14px calc(74px + 30px); color: var(--text-2); }
 /* Phones: the title gets the full width next to the ring, and the status sits under it. */
 @media (max-width: 560px) {
   .proj-head { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; row-gap: 8px; align-items: start; padding: 18px 16px 6px; }
@@ -389,6 +405,10 @@ select.sel-sm.tone-grey { background-color: var(--grey-bg); color: var(--grey); 
   .proj-head > .badge { grid-column: 2; justify-self: start; }
   .proj-body { padding: 8px 16px 6px; }
   .proj-foot { padding: 12px 16px 16px; }
+  .plan-row > summary { grid-template-columns: 58px minmax(0, 1fr); padding: 10px 14px; }
+  .plan-status { grid-column: 2; justify-content: flex-start; }
+  .plan-desc { padding: 0 14px 12px 14px; }
+  .plan-week-head { padding: 12px 14px 6px; }
 }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .file-chip { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 99px; background: var(--blue-50); color: var(--blue-700); font-weight: 600; font-size: 13px; }

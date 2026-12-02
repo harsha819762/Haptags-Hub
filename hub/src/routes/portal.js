@@ -5,7 +5,7 @@ const config = require('../config');
 const { db } = require('../db');
 const { sendMail } = require('../lib/mailer');
 const { verifyPassword, hashPassword, passwordProblem, signIn } = require('../lib/auth');
-const { nowSql, str, int } = require('../lib/util');
+const { nowSql, str, int, todayIST } = require('../lib/util');
 const { SERVICES } = require('../lib/constants');
 const { clientScope, inScope, ticketsInScope } = require('../lib/scope');
 const { notFound: notFoundPage } = require('../lib/middleware');
@@ -34,8 +34,47 @@ router.use(async (req, res, next) => {
 
 router.use('/chat', require('./portal-chat')({ base: '/portal/chat', audience: 'client' }));
 
-// Clients have no Projects section (everything is on the dashboard), no task board and no document builder.
-router.get(['/projects', '/projects/new', '/projects/:id'], (req, res) => res.redirect('/portal'));
+// A client can open each of their projects read-only: progress, the day-by-day plan, updates, files and invoices.
+// There is no Projects list, task board or document builder; any other project link goes to the dashboard.
+router.get('/projects/:id', async (req, res) => {
+  const project = await db('projects').where({ id: int(req.params.id, 0), client_id: req.clientId }).whereNot({ status: 'cancelled' }).modify(sc(req)).first();
+  if (!project) return res.redirect('/portal');
+  const [tasks, updates, files, links, invoices] = await Promise.all([
+    db('project_tasks').where({ project_id: project.id }).orderByRaw('CASE WHEN due_date IS NULL THEN 1 ELSE 0 END').orderBy('due_date').orderBy('id')
+      .select('id', 'title', 'status', 'due_date', 'description'),
+    db('project_updates as u').leftJoin('users as us', 'us.id', 'u.user_id').where({ 'u.project_id': project.id, 'u.client_visible': true })
+      .orderBy('u.id', 'desc').select('u.*', 'us.name as user_name'),
+    db('project_files').where({ project_id: project.id }).whereNull('task_id').orderBy('id', 'desc'),
+    db('project_links').where({ project_id: project.id, client_visible: true }).orderBy('id', 'desc'),
+    visibleInvoices(req.clientId, req.scope).where({ project_id: project.id }).orderBy('id', 'desc'),
+  ]);
+  const today = todayIST();
+  const day = (v) => (v ? String(v).slice(0, 10) : null);
+  // Weeks run Monday to Sunday, numbered from the first week of the plan.
+  const monday = (d) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+  const short = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const weeks = [];
+  for (const t of tasks) {
+    const key = t.due_date ? monday(day(t.due_date)) : 'later';
+    let w = weeks.find((x) => x.key === key);
+    if (!w) { w = { key, tasks: [] }; weeks.push(w); }
+    w.tasks.push(t);
+  }
+  weeks.forEach((w, i) => {
+    if (w.key === 'later') { w.label = 'No date yet'; return; }
+    const dates = w.tasks.map((t) => day(t.due_date));
+    const from = dates[0];
+    const to = dates[dates.length - 1];
+    w.label = `Week ${i + 1} · ${from === to ? short(from) : `${short(from)} – ${short(to)}`}`;
+  });
+  const next = tasks.find((t) => t.status !== 'done') || null;
+  const daysLeft = project.due_date ? Math.round((Date.parse(`${day(project.due_date)}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000) : null;
+  res.render('portal/project-view', {
+    title: project.name, project, weeks, next, daysLeft, today, updates, files, links, invoices,
+    steps: { total: tasks.length, done: tasks.filter((t) => t.status === 'done').length },
+  });
+});
+router.get(['/projects', '/projects/new'], (req, res) => res.redirect('/portal'));
 router.post(['/projects', '/projects/:id/move', '/projects/:id/assign', '/projects/:id/files', '/projects/:id/links', '/projects/:id/tasks', '/files/:id/delete'], (req, res) => notFoundPage(req, res));
 router.use('/tasks', (req, res) => notFoundPage(req, res));
 router.all('/billing/new', (req, res) => notFoundPage(req, res));
@@ -236,7 +275,7 @@ router.post('/tasks/:id/delete', async (req, res) => {
 
 // ---- Billing: a simple builder for quotations, invoices and receipts ----
 const money = require('../lib/money');
-const { financialYear, todayIST, addDays } = require('../lib/util');
+const { financialYear, addDays } = require('../lib/util');
 
 const DOC_TYPES = {
   quotation: { label: 'Quotation', prefix: 'QT' },

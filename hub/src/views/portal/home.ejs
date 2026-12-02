@@ -50,7 +50,7 @@
       <header class="proj-head">
         <div class="ring <%= done ? 'done' : '' %>" style="--p:<%= p.progress %>"><span><%= p.progress %>%</span></div>
         <div class="grow">
-          <h2><%= p.name %></h2>
+          <h2><a href="/portal/projects/<%= p.id %>"><%= p.name %></a></h2>
           <div class="muted small"><%= h.service(p.service) || 'Project' %><%= p.due_date ? ' · target ' + h.date(p.due_date) : '' %><%= p.assignee ? ' · your contact: ' + p.assignee : '' %></div>
         </div>
         <%- h.badge(p.status) %>
@@ -86,7 +86,7 @@
         </div>
         <% } %>
       </div>
-      <footer class="proj-foot"><a class="btn btn-ghost btn-sm" href="/portal/tickets/new?project_id=<%= p.id %>">Request a change</a></footer>
+      <footer class="proj-foot row"><a class="btn btn-sm" href="/portal/projects/<%= p.id %>">Open project <%- h.icon('arrow', 14) %></a><a class="btn btn-ghost btn-sm" href="/portal/tickets/new?project_id=<%= p.id %>">Request a change</a></footer>
     </section>
     <% }) %>
   </div>

@@ -150,3 +150,23 @@ test('after 6 pm IST, owners hear once a day which daily updates are missing', a
   assert.equal(await S.remindMissing({ now: at('19') }), 1);
   assert.equal(await S.remindMissing({ now: at('20') }), 0, 'once a day');
 });
+
+test('Nikhil opens a project from his dashboard and sees the plan week by week', async () => {
+  const { inviteUser } = require('../src/lib/invites');
+  const { hashPassword } = require('../src/lib/auth');
+  const owner = await db('users').where({ role: 'owner' }).first();
+  const r = await inviteUser({ name: 'Nikhil Kumar', email: 'nikhil@shankom.test', role: 'client', clientId: world.client.id, invitedBy: owner, send: false, allProjects: true });
+  await db('users').where({ id: r.id }).update({ password_hash: await hashPassword('client-password-1'), invite_token_hash: null });
+  const b = new Browser();
+  await b.login('nikhil@shankom.test', 'client-password-1');
+  const home = (await b.get('/portal')).text;
+  assert.match(home, new RegExp(`href="/portal/projects/${world.projects[0].id}"`));
+  const page = await b.get(`/portal/projects/${world.projects[0].id}`);
+  assert.equal(page.status, 200);
+  assert.match(page.text, /Week 1 · 2 Dec – 4 Dec/);
+  assert.match(page.text, /D1 · Planning &amp; scope/);
+  assert.match(page.text, /Client checkpoint: Signed-off MVP scope sheet/);
+  assert.match(page.text, /Wireframes for boards/, 'the client update');
+  assert.doesNotMatch(page.text, /INTERNAL/);
+  assert.match(page.text, /Week 7 · 11 Jan – 15 Jan/);
+});
