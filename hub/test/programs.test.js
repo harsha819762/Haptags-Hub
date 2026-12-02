@@ -349,3 +349,15 @@ test('one-off: HTS/26-27/0006 is corrected back to ₹2,499, and a ₹2,499 paym
   await migration.up(db);
   assert.equal(Number((await db('gst_audit').where({ entity_id: src.id, action: 'corrected' }).count({ n: '*' }).first()).n), 2);
 });
+
+// 2 Dec 2026: HTS/26-27/0004 goes back to ₹2,499 too, what that student paid.
+test('one-off: HTS/26-27/0004 is corrected back to ₹2,499', async () => {
+  const doc = () => db('gst_documents').where({ number: 'HTS/26-27/0004' }).first();
+  assert.equal(Number((await doc()).total), 250000, 'corrected to ₹2,500 by 034');
+  await require('../src/migrations/041_hts_0004_2499').up(db);
+  const d = await doc();
+  assert.deepEqual([Number(d.taxable), Number(d.cgst), Number(d.sgst), Number(d.total), Number(d.balance), d.status], [211780, 19060, 19060, 249900, 249900, 'unpaid']);
+  assert.equal(Number((await db('gst_documents').where({ number: 'HTS/26-27/0001' }).first()).total), 250000, 'the others keep ₹2,500');
+  await require('../src/migrations/041_hts_0004_2499').up(db);
+  assert.equal(Number((await db('gst_audit').where({ entity_id: d.id, action: 'corrected' }).count({ n: '*' }).first()).n), 2, 'running it again changes nothing');
+});
