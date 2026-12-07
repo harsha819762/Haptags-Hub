@@ -347,6 +347,9 @@ router.get('/a/:token/pdf', async (req, res, next) => {
   const file = await agreements.fileData(signed ? a.signed_file_id : a.file_id);
   if (!file) return next();
   const name = `${(a.number || a.title).replace(/[^\w.-]+/g, '-')}${signed ? '-signed' : ''}.pdf`;
+  // The signing page shows this PDF in a frame, so only this site may frame it (the site-wide
+  // policy refuses all framing).
+  res.set('Content-Security-Policy', "frame-ancestors 'self'");
   res.set({
     'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex',
     'Content-Disposition': `${req.query.download ? 'attachment' : 'inline'}; filename="${name}"`,

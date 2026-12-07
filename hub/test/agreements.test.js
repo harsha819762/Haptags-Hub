@@ -128,6 +128,7 @@ test('agreement: upload on the client page, sign online, signed copy', async () 
   assert.ok((await db('agreements').where({ public_token: token }).first()).viewed_at);
   const original = await client.get(`/a/${token}/pdf`, { binary: true });
   assert.equal(original.type, 'application/pdf');
+  assert.equal(original.csp, "frame-ancestors 'self'");
   assert.ok(original.body.equals(pdf));
   assert.equal((await client.get('/a/' + 'f'.repeat(48))).status, 404);
 
