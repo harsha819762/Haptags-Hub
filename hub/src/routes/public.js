@@ -13,7 +13,7 @@ const { createOrder, verifyPaymentSignature } = require('../lib/razorpay');
 const { logActivity } = require('../lib/activity');
 const { sendMail } = require('../lib/mailer');
 const { formatINR, toPaise } = require('../lib/money');
-const { nowSql, todayIST, str, safeEqual, formatDate } = require('../lib/util');
+const { nowSql, todayIST, str, safeEqual, formatDate, formatDateTime } = require('../lib/util');
 const offers = require('../lib/offers');
 const { renderOfferPdf } = require('../lib/offer-pdf');
 const { imageDataUri } = require('../lib/gst/profile');
@@ -311,6 +311,108 @@ router.post('/o/:token/respond', offerLimiter, async (req, res, next) => {
     req.flash('error', err.message);
   }
   res.redirect(`/o/${o.public_token}`);
+});
+
+// ---- Agreements: the client reads the PDF, draws a signature and signs --------------------------
+const agreements = require('../lib/agreements');
+
+const signLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false });
+
+async function findAgreement(req) {
+  if (!/^[a-f0-9]{48}$/.test(req.params.token)) return null;
+  const a = await db('agreements').where({ public_token: req.params.token }).first();
+  if (!a || a.status === 'void') return null;
+  return a;
+}
+
+router.get('/a/:token', async (req, res, next) => {
+  const a = await findAgreement(req);
+  if (!a) return next();
+  const isStaff = Boolean(req.user && STAFF_ROLES.includes(req.user.role));
+  if (!a.viewed_at && !isStaff) await db('agreements').where({ id: a.id }).update({ viewed_at: nowSql() });
+  const client = await db('clients').where({ id: a.client_id }).first();
+  // The page shows the PDF in a frame from this site.
+  const csp = res.get('Content-Security-Policy');
+  if (csp) res.set('Content-Security-Policy', csp.replace(/frame-src([^;]*)/, "frame-src 'self'$1"));
+  res.set('Cache-Control', 'private, no-store');
+  res.render('public/agreement', {
+    layout: 'doc', title: a.title, agreement: a, client, isStaff, scripts: ['agreement'], noindex: true,
+  });
+});
+
+router.get('/a/:token/pdf', async (req, res, next) => {
+  const a = await findAgreement(req);
+  if (!a) return next();
+  const signed = a.status === 'signed' && a.signed_file_id;
+  const file = await agreements.fileData(signed ? a.signed_file_id : a.file_id);
+  if (!file) return next();
+  const name = `${(a.number || a.title).replace(/[^\w.-]+/g, '-')}${signed ? '-signed' : ''}.pdf`;
+  res.set({
+    'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex',
+    'Content-Disposition': `${req.query.download ? 'attachment' : 'inline'}; filename="${name}"`,
+  });
+  res.send(file.data);
+});
+
+router.post('/a/:token/sign', signLimiter, async (req, res, next) => {
+  const a = await findAgreement(req);
+  if (!a) return next();
+  try {
+    const { agreement, signedPdf, fileName, client } = await agreements.sign(a, {
+      name: req.body.name, title: req.body.title, email: req.body.email, signature: req.body.signature, agree: req.body.agree,
+      ip: req.ip, ua: req.get('user-agent'),
+    });
+    const attachments = [{ filename: fileName, content: signedPdf, contentType: 'application/pdf' }];
+    const rows = [['Document', agreement.title], ...(agreement.number ? [['Reference', agreement.number]] : []), ['Signed by', agreement.signer_name], ['Signed at', `${formatDateTime(agreement.signed_at)} IST`]];
+    await sendMail({
+      to: config.notifyEmail,
+      subject: `✍️ Signed: ${agreement.title} — ${client ? client.name : ''}`,
+      related: ['client', a.client_id],
+      heading: 'Agreement signed',
+      lines: [`${agreement.signer_name}${agreement.signer_title ? `, ${agreement.signer_title}` : ''} signed ${agreement.title} online. The signed copy is attached.`],
+      rows,
+      button: { label: 'Open client', url: `${config.baseUrl}/team/clients/${a.client_id}` },
+      attachments,
+    });
+    const copyTo = agreement.signer_email || (client && client.email);
+    if (copyTo) {
+      await sendMail({
+        to: copyTo,
+        subject: `Your signed copy: ${agreement.title}`,
+        related: ['client', a.client_id],
+        heading: 'Thank you for signing',
+        lines: [`Dear ${agreement.signer_name.split(/\s+/)[0]},`, `Thank you for signing ${agreement.title}. Your signed copy is attached for your records.`],
+        rows,
+        button: { label: 'View the signed document', url: agreements.url(agreement) },
+        attachments,
+      });
+    }
+    req.flash('success', 'Signed. Thank you! A signed copy has been emailed to you, and you can download it below.');
+  } catch (err) {
+    if (!err.agreement) throw err;
+    req.flash('error', err.message);
+    return res.redirect(`/a/${a.public_token}#sign`);
+  }
+  res.redirect(`/a/${a.public_token}`);
+});
+
+router.post('/a/:token/decline', signLimiter, async (req, res, next) => {
+  const a = await findAgreement(req);
+  if (!a) return next();
+  try {
+    await agreements.decline(a, req.body.reason);
+    const client = await db('clients').where({ id: a.client_id }).first();
+    await sendMail({
+      to: config.notifyEmail, subject: `Agreement declined: ${a.title} — ${client ? client.name : ''}`, related: ['client', a.client_id],
+      heading: 'Agreement declined', lines: [`${client ? client.name : 'The client'} declined ${a.title}.`, req.body.reason ? `Reason: “${str(req.body.reason, 1000)}”` : ''].filter(Boolean),
+      button: { label: 'Open client', url: `${config.baseUrl}/team/clients/${a.client_id}` },
+    });
+    req.flash('success', 'Thank you for letting us know. We’ll be in touch.');
+  } catch (err) {
+    if (!err.agreement) throw err;
+    req.flash('error', err.message);
+  }
+  res.redirect(`/a/${a.public_token}`);
 });
 
 module.exports = router;

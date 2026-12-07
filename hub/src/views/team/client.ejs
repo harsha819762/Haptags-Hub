@@ -40,6 +40,41 @@
       </ul><% } %>
     </section>
     <% } %>
+    <section class="card" id="agreements">
+      <div class="card-head"><h3>Agreements to sign</h3><span class="muted small">signed online by the client</span></div>
+      <% if (!agreements.length) { %><div class="empty" style="padding:22px">No agreements yet.</div><% } else { %>
+      <ul class="list">
+        <% agreements.forEach(function (a) { %><li style="flex-wrap:wrap">
+          <div class="grow">
+            <a class="title" href="<%= a.link %>" target="_blank" rel="noopener"><%= a.title %></a>
+            <span class="meta"><%= a.number ? a.number + ' · ' : '' %><% if (a.status === 'signed') { %>signed by <%= a.signer_name %> · <%= h.dateTime(a.signed_at) %><% } else if (a.status === 'declined') { %>declined<%= a.decline_reason ? ': ' + a.decline_reason : '' %><% } else { %>sent <%= h.date(a.created_at) %><%= a.viewed_at ? ' · opened ' + h.dateTime(a.viewed_at) : ' · not opened yet' %><% } %></span>
+          </div>
+          <% if (a.status === 'signed') { %><%- h.badge('paid', 'Signed') %><% } else if (a.status === 'declined') { %><%- h.badge('declined', 'Declined') %><% } else { %><%- h.badge('sent', 'Awaiting signature') %><% } %>
+          <div class="row" style="width:100%;gap:6px;margin-top:6px">
+            <% if (a.status === 'sent') { %><button class="btn btn-ghost btn-sm" type="button" data-copy-text="<%= a.link %>"><%- h.icon('link', 14) %> Copy signing link</button><% } %>
+            <a class="btn btn-ghost btn-sm" href="/team/agreements/<%= a.id %>/file" target="_blank" rel="noopener">Original PDF</a>
+            <% if (a.status === 'signed') { %><a class="btn btn-ghost btn-sm" href="/team/agreements/<%= a.id %>/file?signed=1" target="_blank" rel="noopener">Signed PDF</a><% } %>
+            <% if (manage && a.status !== 'signed') { %><form method="post" action="/team/agreements/<%= a.id %>/void" class="inline" data-confirm="Withdraw <%= a.title %>? The signing link will stop working."><%- include('../partials/csrf') %><button class="btn btn-ghost btn-sm" type="submit">Withdraw</button></form><% } %>
+          </div>
+        </li><% }) %>
+      </ul><% } %>
+      <% if (manage) { %>
+      <form class="card-body" style="border-top:1px solid var(--border)" data-agreement-upload="/team/clients/<%= client.id %>/agreements">
+        <div class="form-grid">
+          <div class="field"><label for="ag-file">Agreement PDF</label><input id="ag-file" type="file" accept="application/pdf,.pdf" required></div>
+          <div class="field"><label for="ag-title">Title</label><input id="ag-title" name="title" type="text" maxlength="190" placeholder="Scope of Work & Project Workflow" required></div>
+          <div class="field"><label for="ag-number">Document no. (optional)</label><input id="ag-number" name="number" type="text" maxlength="60" placeholder="HTG/SOW/26-27/0004"></div>
+          <div class="field"><label for="ag-signer">Who signs (optional)</label><input id="ag-signer" name="signer_hint" type="text" maxlength="190" placeholder="Name, Title"></div>
+        </div>
+        <details class="small" style="margin:6px 0 10px"><summary class="muted">Place the signature in a box on the page (optional)</summary>
+          <div class="field" style="margin-top:8px"><label for="ag-box">Page, x, y, width, height — in points from the top-left of the page (A4 is 595 × 842)</label><input id="ag-box" name="sign_box" type="text" maxlength="60" placeholder="4,160,560,120,46"></div>
+          <p class="muted">Without this, the signature goes on a certificate page added at the end, and every page gets a “Signed electronically by …” line.</p>
+        </details>
+        <p class="small" data-error style="color:#c0392b"></p>
+        <button class="btn btn-sm" type="submit"><%- h.icon('plus', 14) %> Upload &amp; create signing link</button>
+      </form>
+      <% } %>
+    </section>
   </div>
   <div class="stack">
     <section class="card">

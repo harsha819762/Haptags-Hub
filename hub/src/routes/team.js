@@ -317,20 +317,65 @@ router.post('/clients/:id/contacts/:uid/remove', requireAccess('clients'), async
 router.get('/clients/:id', async (req, res, next) => {
   const client = await db('clients').where({ id: int(req.params.id, 0) }).first();
   if (!client) return next();
-  const [projects, invoices, docs, people, contacts, staffOptions] = await Promise.all([
+  const [projects, invoices, docs, people, contacts, staffOptions, agreementRows] = await Promise.all([
     db('projects').where({ client_id: client.id }).orderBy('id', 'desc'),
     db('invoices').where({ client_id: client.id }).whereNot('status', 'draft').orderBy('id', 'desc').limit(10),
     db('billing_docs').where({ client_id: client.id }).orderBy('id', 'desc').limit(10),
     db('users').where({ client_id: client.id, role: 'client' }).orderBy('id'),
     db('client_contacts as cc').join('users as u', 'u.id', 'cc.user_id').where('cc.client_id', client.id).orderBy('u.name').select('u.id', 'u.name', 'u.role'),
     db('users').whereIn('role', ['owner', 'admin', 'staff']).where({ is_active: true }).orderBy('name').select('id', 'name', 'role'),
+    db('agreements').where({ client_id: client.id }).whereNot('status', 'void').orderBy('id', 'desc')
+      .select('id', 'title', 'number', 'status', 'public_token', 'signer_name', 'signed_at', 'viewed_at', 'created_at', 'decline_reason'),
   ]);
+  const agreementList = agreementRows.map((a) => ({ ...a, link: agreements.url(a) }));
   const members = people.length ? await db('project_members as pm').join('projects as pr', 'pr.id', 'pm.project_id').whereIn('pm.user_id', people.map((p) => p.id)).select('pm.user_id', 'pr.id', 'pr.name') : [];
   const access = {};
   members.forEach((m) => { (access[m.user_id] = access[m.user_id] || []).push({ id: m.id, name: m.name }); });
   const groupId = await ensureClientGroup(client.id);
   const sheetBase = client.sheet_token ? `${require('../config').baseUrl}/sheets/${client.sheet_token}` : null;
-  res.render('team/client', { access, groupId, sheetBase, canOpenChat: can(req.user, 'clients') || contacts.some((c) => c.id === req.user.id), title: client.name, client, projects, invoices, docs, people, contacts, staffOptions, DOC_LABEL, inviteLink: takeInvite(req), manage: can(req.user, 'clients') });
+  res.render('team/client', { scripts: ['agreement'], agreements: agreementList, access, groupId, sheetBase, canOpenChat: can(req.user, 'clients') || contacts.some((c) => c.id === req.user.id), title: client.name, client, projects, invoices, docs, people, contacts, staffOptions, DOC_LABEL, inviteLink: takeInvite(req), manage: can(req.user, 'clients') });
+});
+
+// ---- Agreements signed online (a PDF + a private signing link for the client) ----
+const agreements = require('../lib/agreements');
+
+router.post('/clients/:id/agreements', requireAccess('clients'), express.raw({ type: () => true, limit: agreements.MAX_PDF }), async (req, res) => {
+  const client = await db('clients').where({ id: int(req.params.id, 0) }).first();
+  if (!client) return res.status(404).json({ error: 'Not found' });
+  const decode = (v) => { try { return decodeURIComponent(v || ''); } catch { return ''; } };
+  try {
+    const a = await agreements.create(client.id, {
+      title: req.query.title, number: req.query.number, signBox: req.query.sign_box, signerHint: req.query.signer_hint,
+      data: req.body, name: decode(req.get('x-file-name')).replace(/[\/\r\n"]/g, '_'),
+    }, req.user);
+    res.status(201).json({ ok: true, id: a.id, link: agreements.url(a) });
+  } catch (err) {
+    if (!err.agreement) throw err;
+    res.status(422).json({ error: err.message });
+  }
+});
+
+router.get('/agreements/:id/file', async (req, res, next) => {
+  const a = await db('agreements').where({ id: int(req.params.id, 0) }).first();
+  if (!a) return next();
+  const signed = req.query.signed === '1' && a.signed_file_id;
+  const file = await agreements.fileData(signed ? a.signed_file_id : a.file_id);
+  if (!file) return next();
+  res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store', 'Content-Disposition': `inline; filename="${file.name.replace(/"/g, '')}"` });
+  res.send(file.data);
+});
+
+router.post('/agreements/:id/void', requireAccess('clients'), async (req, res, next) => {
+  const a = await db('agreements').where({ id: int(req.params.id, 0) }).first();
+  if (!a) return next();
+  if (a.status === 'signed') {
+    req.flash('error', 'A signed agreement is kept on record and can’t be withdrawn.');
+  } else {
+    await db('agreements').where({ id: a.id }).update({ status: 'void', updated_at: nowSql() });
+    await logActivity('client', a.client_id, req.user.id, 'system', `Agreement “${a.title}” withdrawn; its signing link no longer works.`);
+    req.flash('success', `${a.title} was withdrawn. Its link no longer works.`);
+  }
+  res.redirect(`/team/clients/${a.client_id}#agreements`);
 });
 
 // ---- Projects ----

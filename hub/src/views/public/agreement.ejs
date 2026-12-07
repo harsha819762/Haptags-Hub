@@ -1,0 +1,83 @@
+<% const a = agreement; const pdfUrl = '/a/' + a.public_token + '/pdf'; %>
+<div class="doc-actions no-print">
+  <div class="row">
+    <% if (isStaff) { %><a class="btn btn-ghost btn-sm" href="/team/clients/<%= a.client_id %>#agreements">← Back to Hub</a><% } %>
+    <img src="/static/img/haptags-mark.png" alt="" width="28" height="28" style="border-radius:6px">
+    <b>HAPTAGS LLP</b>
+  </div>
+  <div class="row">
+    <a class="btn btn-ghost btn-sm" href="<%= pdfUrl %>" target="_blank" rel="noopener"><%- h.icon('download', 16) %> Open PDF<%= a.status === 'signed' ? ' (signed)' : '' %></a>
+    <a class="btn btn-ghost btn-sm" href="<%= pdfUrl %>?download=1"><%- h.icon('download', 16) %> Download</a>
+  </div>
+</div>
+
+<section class="pay-box" style="margin-top:0">
+  <div class="card card-pad">
+    <div class="row" style="justify-content:space-between;align-items:flex-start">
+      <div>
+        <h1 style="margin:0 0 4px;font-size:1.5rem"><%= a.title %></h1>
+        <p class="muted" style="margin:0">
+          <%= a.number ? a.number + ' · ' : '' %>Prepared by HAPTAGS LLP for <b><%= client ? client.name : '' %></b>
+        </p>
+      </div>
+      <% if (a.status === 'signed') { %><%- h.badge('paid', 'Signed') %><% } else if (a.status === 'declined') { %><%- h.badge('declined', 'Declined') %><% } else { %><%- h.badge('sent', 'Awaiting signature') %><% } %>
+    </div>
+  </div>
+</section>
+
+<section class="pay-box">
+  <div class="card" style="overflow:hidden">
+    <iframe src="<%= pdfUrl %>#view=FitH" title="<%= a.title %>" style="width:100%;height:78vh;border:0;display:block;background:#f3f4f6"></iframe>
+  </div>
+  <p class="muted small" style="text-align:center;margin:8px 0 0">Can’t see the document? <a href="<%= pdfUrl %>" target="_blank" rel="noopener">Open the PDF</a> in a new tab, read it, then come back here to sign.</p>
+</section>
+
+<section class="pay-box" id="sign">
+  <div class="card card-pad">
+    <% if (a.status === 'sent') { %>
+      <h2 style="margin-top:0">Sign this document</h2>
+      <p class="muted">Please read the whole document first. Signing records your name, your drawn signature, the date and time, and your IP address. You and HAPTAGS LLP each get a signed copy by email.</p>
+      <form method="post" action="/a/<%= a.public_token %>/sign" data-sign-form>
+        <%- include('../partials/csrf') %>
+        <input type="hidden" name="signature" data-signature-value>
+        <div class="form-grid">
+          <div class="field"><label for="sg-name">Full name</label><input id="sg-name" name="name" type="text" autocomplete="name" maxlength="190" required value="<%= (a.signer_hint || '').split(',')[0].trim() %>"></div>
+          <div class="field"><label for="sg-title">Title / designation</label><input id="sg-title" name="title" type="text" maxlength="120" placeholder="e.g. Principal" value="<%= ((a.signer_hint || '').split(',')[1] || '').trim() %>"></div>
+          <div class="field"><label for="sg-email">Email for your signed copy</label><input id="sg-email" name="email" type="email" autocomplete="email" maxlength="190" value="<%= client && client.email ? client.email : '' %>"></div>
+        </div>
+        <div class="field">
+          <label>Your signature</label>
+          <div style="position:relative;border:1.5px dashed #b8c2d3;border-radius:12px;background:#fff;touch-action:none">
+            <canvas data-signature-pad width="720" height="200" style="width:100%;height:170px;display:block;cursor:crosshair" aria-label="Draw your signature here"></canvas>
+            <span data-signature-hint class="muted small" style="position:absolute;left:14px;bottom:10px;pointer-events:none">Draw your signature here with your mouse or finger</span>
+          </div>
+          <div class="row" style="margin-top:6px"><button class="btn btn-ghost btn-sm" type="button" data-signature-clear>Clear signature</button></div>
+        </div>
+        <label class="row" style="gap:10px;align-items:flex-start;margin:14px 0">
+          <input type="checkbox" name="agree" value="1" required style="margin-top:4px">
+          <span>I have read this document and agree to it. My drawn signature above is my legal signature.</span>
+        </label>
+        <p class="small" data-signature-error style="color:#c0392b;display:none">Please draw your signature in the box.</p>
+        <div class="row">
+          <button class="btn btn-success btn-lg" type="submit"><%- h.icon('check') %> Sign document</button>
+        </div>
+      </form>
+      <details style="margin-top:18px">
+        <summary class="muted small">Don’t agree? Decline instead</summary>
+        <form method="post" action="/a/<%= a.public_token %>/decline" class="row" style="margin-top:10px">
+          <%- include('../partials/csrf') %>
+          <input type="text" name="reason" maxlength="1000" placeholder="What should change? (optional)" style="flex:1;min-width:220px">
+          <button class="btn btn-ghost" type="submit">Decline</button>
+        </form>
+      </details>
+    <% } else if (a.status === 'signed') { %>
+      <h2 style="margin-top:0">Signed</h2>
+      <p>Signed by <b><%= a.signer_name %></b><%= a.signer_title ? ', ' + a.signer_title : '' %> on <%= h.dateTime(a.signed_at) %>.</p>
+      <% if (a.signature) { %><img src="<%= a.signature %>" alt="Signature of <%= a.signer_name %>" style="max-width:260px;max-height:90px;border:1px solid #e3e7ee;border-radius:8px;padding:6px;background:#fff"><% } %>
+      <div class="row" style="margin-top:14px"><a class="btn" href="<%= pdfUrl %>?download=1"><%- h.icon('download', 16) %> Download the signed copy</a></div>
+    <% } else { %>
+      <h2 style="margin-top:0">Declined</h2>
+      <p class="muted mb-0">This document was declined on <%= h.dateTime(a.updated_at) %>. Questions? Write to <a href="mailto:<%= settings.email %>"><%= settings.email %></a>.</p>
+    <% } %>
+  </div>
+</section>

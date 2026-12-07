@@ -8,5 +8,7 @@
   </div>
   <script src="/static/js/app.js?v=<%= h.v('js/app.js') %>" defer></script>
   <script src="/static/js/pay.js?v=<%= h.v('js/pay.js') %>" defer></script>
+  <% (locals.scripts || []).forEach(function (s) { %><script src="/static/js/<%= s %>.js?v=<%= h.v('js/' + s + '.js') %>" defer></script>
+  <% }) %>
 </body>
 </html>
