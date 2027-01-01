@@ -3,12 +3,12 @@
   const today = new Date().toISOString().slice(0, 10);
   const qs = function (extra) { const p = []; if (q) p.push('q=' + encodeURIComponent(q)); Object.keys(extra).forEach(function (k) { if (extra[k]) p.push(k + '=' + extra[k]); }); return p.length ? '?' + p.join('&') : ''; };
 %>
-<div class="page-head"><div><h1>Projects</h1><div class="sub"><%= view === 'board' ? 'Drag a project to its next phase. Assign each one to the person who owns it.' : 'Every project across all clients. Open one to see and move its tasks on its board.' %></div></div>
+<div class="page-head"><div><h1><%= locals.isIntern ? 'My projects' : 'Projects' %></h1><div class="sub"><%= locals.isIntern ? 'The projects your mentor gave you. Open one to see and move its tasks.' : view === 'board' ? 'Drag a project to its next phase. Assign each one to the person who owns it.' : 'Every project across all clients. Open one to see and move its tasks on its board.' %></div></div>
   <div class="actions">
-    <div class="seg" role="group" aria-label="View">
+    <% if (!locals.isIntern) { %><div class="seg" role="group" aria-label="View">
       <a class="<%= view === 'list' ? 'active' : '' %>" href="/team/projects<%= qs({}) %>" <%- view === 'list' ? 'aria-current="page"' : '' %>><%- h.icon('menu', 15) %> List</a>
       <a class="<%= view === 'board' ? 'active' : '' %>" href="/team/projects<%= qs({ view: 'board' }) %>" <%- view === 'board' ? 'aria-current="page"' : '' %>><%- h.icon('dashboard', 15) %> Board</a>
-    </div>
+    </div><% } %>
     <% if (canCreate) { %><button class="btn" type="button" data-dialog="#new-project"><%- h.icon('plus', 16) %> New project</button><% } %>
   </div>
 </div>

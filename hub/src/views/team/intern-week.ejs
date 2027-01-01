@@ -1,0 +1,80 @@
+<%
+  const pct = sum.target ? Math.min(100, Math.round((sum.thisWeek / sum.target) * 100)) : 0;
+  const stateLabel = { upcoming: ['Starts ' + h.date(day(intern.intern_start)), 'blue'], active: ['Active', 'green'], ended: ['Ended', 'grey'] }[sum.state];
+  const availForm = function (week, label, a, key) { %>
+    <form method="post" action="/team/interns/availability" class="card-body intern-avail" style="border-bottom:1px solid var(--border)">
+      <%- include('../partials/csrf') %><input type="hidden" name="week" value="<%= key %>">
+      <div class="row mb-8" style="justify-content:space-between"><b><%= label %> <span class="muted small">· week of <%= h.date(week) %></span></b>
+        <% if (a) { %><span class="badge tone-<%= a.paused ? 'grey' : 'green' %>"><%= a.paused ? 'Off this week' : 'Shared' %></span><% } else { %><span class="badge tone-amber">Not shared yet</span><% } %></div>
+      <div class="avail-grid">
+        <% DAYS.forEach(function (d) { %><label class="field"><span class="small muted"><%= d[1] %></span><input type="text" name="slot_<%= d[0] %>" maxlength="40" placeholder="e.g. 4–6 pm" value="<%= a && a.slots[d[0]] ? a.slots[d[0]] : '' %>"></label><% }) %>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>Hours I plan to work</label><input type="number" name="planned_hours" min="0" max="60" step="0.5" value="<%= a ? a.planned_hours : intern.intern_hours %>"></div>
+        <div class="field"><label>Note <span class="muted">(optional)</span></label><input type="text" name="note" maxlength="500" placeholder="e.g. Exams on Thursday" value="<%= a && a.note ? a.note : '' %>"></div>
+      </div>
+      <label class="check mb-8"><input type="checkbox" name="paused" value="1" <%= a && a.paused ? 'checked' : '' %>> I’m taking this week off (exams, holidays, school events)</label>
+      <button class="btn btn-sm" type="submit"><%- h.icon('check', 14) %> Save availability</button>
+    </form>
+<% }; %>
+<div class="page-head"><div><h1>Hi <%= intern.name.split(' ')[0] %> 👋</h1><div class="sub">Your internship at a glance. School comes first: just keep your availability up to date.</div></div></div>
+
+<div class="kpis">
+  <div class="kpi"><span class="ic blue"><%- h.icon('clock', 22) %></span><div><b><%= hm(sum.thisWeek) %></b><span>This week · target <%= intern.intern_hours %> h</span></div></div>
+  <div class="kpi"><span class="ic violet"><%- h.icon('calendar', 22) %></span><div><b><%= hm(sum.lastWeek) %></b><span>Last week</span></div></div>
+  <div class="kpi"><span class="ic green"><%- h.icon('check', 22) %></span><div><b><%= hm(sum.term) %></b><span>Whole internship</span></div></div>
+  <div class="kpi"><span class="ic amber"><%- h.icon('projects', 22) %></span><div><b><%= projects.length %></b><span>Project<%= projects.length === 1 ? '' : 's' %></span></div></div>
+</div>
+
+<div class="progress mb-16" aria-label="This week’s hours against the target"><span style="width:<%= pct %>%"></span></div>
+
+<div class="split">
+  <div class="stack">
+    <section class="card" id="availability">
+      <div class="card-head"><h3>When I’m free</h3><span class="muted small">around school</span></div>
+      <% availForm(wk, 'This week', thisAvail, 'this'); %>
+      <% availForm(next, 'Next week', nextAvail, 'next'); %>
+    </section>
+
+    <section class="card" id="hours">
+      <div class="card-head"><h3>Hours log</h3></div>
+      <form method="post" action="/team/interns/hours" class="card-body" style="border-bottom:1px solid var(--border)">
+        <%- include('../partials/csrf') %>
+        <div class="form-grid">
+          <div class="field"><label>Date</label><input type="date" name="work_date" value="<%= today %>" max="<%= today %>" min="<%= minDate %>" required></div>
+          <div class="field"><label>Time spent</label><input type="text" name="hours" placeholder="1.5 or 1:30" maxlength="5" required></div>
+        </div>
+        <% if (projects.length) { %><div class="field"><label>Project <span class="muted">(optional)</span></label><select name="project_id"><option value="">General / learning</option><% projects.forEach(function (p) { %><option value="<%= p.id %>"><%= p.name %> · <%= p.client_name %></option><% }) %></select></div><% } %>
+        <div class="field"><label>What did you work on?</label><textarea name="summary" rows="2" maxlength="1000" placeholder="e.g. Updated the CRM leads sheet and drafted 3 outreach emails" required></textarea></div>
+        <button class="btn btn-sm" type="submit"><%- h.icon('plus', 14) %> Log hours</button>
+      </form>
+      <% if (!entries.length) { %><div class="empty" style="padding:26px"><b>No hours logged yet</b>Log your time after each session. It goes on your internship certificate.</div><% } else { %>
+      <ul class="list">
+        <% entries.forEach(function (e) { %>
+        <li>
+          <div class="when" style="width:96px"><b><%= h.date(day(e.work_date)).slice(0, 6) %></b><span><%= hm(e.minutes) %></span></div>
+          <div class="grow"><span class="title"><%= e.summary %></span><span class="meta"><%= e.project_name || 'General / learning' %></span></div>
+          <form method="post" action="/team/interns/hours/<%= e.id %>/delete" data-confirm="Remove this entry?"><%- include('../partials/csrf') %><button class="x-btn" aria-label="Remove entry"><%- h.icon('x', 14) %></button></form>
+        </li>
+        <% }) %>
+      </ul><% } %>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card card-pad">
+      <h3>My internship</h3>
+      <div class="mb-8"><span class="badge tone-<%= stateLabel[1] %>"><%= stateLabel[0] %></span></div>
+      <div class="small mb-8"><b>Role:</b> <%= intern.job_title || 'Intern' %></div>
+      <div class="small mb-8"><b>Term:</b> <%= intern.intern_start ? h.date(day(intern.intern_start)) : '—' %> to <%= intern.intern_end ? h.date(day(intern.intern_end)) : '—' %></div>
+      <div class="small mb-8"><b>Weekly target:</b> about <%= intern.intern_hours %> hours</div>
+      <% if (mentor) { %><div class="small mb-8"><b>Mentor:</b> <%= mentor.name %></div><% } %>
+      <p class="small muted mb-0">Keep all client information confidential. Never share client data, files or screenshots outside Haptags.</p>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>My projects</h3></div>
+      <% if (!projects.length) { %><div class="empty" style="padding:22px">Your mentor will add you to projects soon.</div><% } else { %>
+      <ul class="list"><% projects.forEach(function (p) { %><li><div class="grow"><a class="title" href="/team/projects/<%= p.id %>"><%= p.name %></a><span class="meta"><%= p.client_name %></span></div><%- h.badge(p.status) %></li><% }) %></ul><% } %>
+    </section>
+  </div>
+</div>

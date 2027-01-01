@@ -23,7 +23,9 @@ async function loadUser(req, res, next) {
   const s = req.session;
   if (s && s.uid) {
     const user = await db('users').where({ id: s.uid }).first();
-    if (user && user.is_active && user.token_version === s.v) {
+    // An intern whose term has ended is signed out even before the hourly automation switches the account off.
+    const ended = user && user.role === 'staff' && Number(user.is_intern) === 1 && user.intern_end && String(user.intern_end instanceof Date ? user.intern_end.toISOString() : user.intern_end).slice(0, 10) < require('./util').todayIST();
+    if (user && user.is_active && !ended && user.token_version === s.v) {
       req.user = user;
       res.locals.user = user;
       res.locals.isStaff = STAFF_ROLES.includes(user.role);

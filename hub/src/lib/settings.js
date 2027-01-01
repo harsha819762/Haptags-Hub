@@ -73,6 +73,7 @@ const DEFAULTS = {
   lead_auto_reply: '1',
   lead_api_key: '',
   automation_last_run: '',
+  intern_digest_week: '', // Monday of the last weekly intern check-in sent
   holidays_synced_at: '',
   daily_update_reminded: '', // the IST date the missing-daily-update reminder last went out
 };

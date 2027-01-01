@@ -5,11 +5,11 @@
 %>
 <div class="crumbs"><a href="/team/projects">Projects</a> / <%= project.name %></div>
 <div class="page-head">
-  <div><h1><%= project.name %> <%- h.badge(project.status) %></h1><div class="sub"><a href="/team/clients/<%= project.client_id %>"><%= project.client_name %></a> · <%= h.service(project.service) || 'Project' %><%= project.due_date ? ' · target ' + h.date(project.due_date) : '' %></div></div>
+  <div><h1><%= project.name %> <%- h.badge(project.status) %></h1><div class="sub"><% if (locals.isIntern) { %><%= project.client_name %><% } else { %><a href="/team/clients/<%= project.client_id %>"><%= project.client_name %></a><% } %> · <%= h.service(project.service) || 'Project' %><%= project.due_date ? ' · target ' + h.date(project.due_date) : '' %></div></div>
   <div class="actions">
-    <form method="post" action="/team/projects/<%= project.id %>/status" class="row" style="flex-wrap:nowrap"><%- include('../partials/csrf') %>
+    <% if (!locals.isIntern) { %><form method="post" action="/team/projects/<%= project.id %>/status" class="row" style="flex-wrap:nowrap"><%- include('../partials/csrf') %>
       <select name="status" aria-label="Project status" data-autosubmit><% PSTATUS.forEach(function (s) { %><option value="<%= s %>" <%= project.status === s ? 'selected' : '' %>><%= h.humanize(s) %></option><% }) %></select>
-    </form>
+    </form><% } %>
     <% if (canManage) { %><button class="btn btn-ghost" type="button" data-dialog="#project-edit"><%- h.icon('edit', 16) %> Edit project</button><% } %>
   </div>
 </div>
@@ -86,7 +86,7 @@
       <form method="post" action="/team/projects/<%= project.id %>/updates" class="card-body" style="border-bottom:1px solid var(--border)">
         <%- include('../partials/csrf') %>
         <div class="field"><textarea name="body" rows="3" placeholder="e.g. Homepage is live on staging — please review." aria-label="Update"></textarea></div>
-        <label class="check mb-8"><input type="checkbox" name="internal" value="1"> Internal note <span class="muted">(hide from the client)</span></label>
+        <% if (locals.isIntern) { %><div class="hint mb-8">Your notes are internal. Your mentor shares updates with the client.</div><% } else { %><label class="check mb-8"><input type="checkbox" name="internal" value="1"> Internal note <span class="muted">(hide from the client)</span></label><% } %>
         <button class="btn btn-sm" type="submit"><%- h.icon('send', 15) %> Post update</button>
       </form>
       <% if (!updates.length) { %><div class="empty" style="padding:22px">No updates yet.</div><% } else { %>
