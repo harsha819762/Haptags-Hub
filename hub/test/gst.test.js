@@ -626,4 +626,29 @@ test('one-off: the cancelled LVS 0001 is removed and CMR becomes HTG/26-27/0001'
   assert.equal((await db.raw("select name from sqlite_master where type = 'trigger' and name like 'gst_%'")).length, 4);
   await third.up(db);
   assert.equal((await docRow(knbrId)).number, 'HTG/26-27/0002', 'running it again changes nothing');
+
+  // 1 Jan 2027: Shankom AI's 0005 is removed (the customer didn't go ahead) and Citadel's 0006 becomes 0005.
+  const invoiceFor = async (name) => {
+    const hub = idFrom((await b.post('/admin/clients', { name, state: 'Karnataka', city: 'Bengaluru', country: 'India' })).location);
+    await b.get('/team/gst/docs/new?kind=invoice');
+    return idFrom((await b.post('/team/gst/docs', { kind: 'invoice', action: 'finalise', hub_client_id: hub, issue_date: today, ...lines([{ rate: '1000' }]) })).location);
+  };
+  await invoiceFor('Filler Three');
+  await invoiceFor('Filler Four');
+  const shankomId = await invoiceFor('Shankom AI Technologies Private Limited');
+  const citadelId = await invoiceFor('Citadel Properties LLP');
+  assert.equal((await docRow(shankomId)).number, 'HTG/26-27/0005');
+  assert.equal((await docRow(citadelId)).number, 'HTG/26-27/0006');
+  const fourth = require('../src/migrations/047_gst_shankom_removed');
+  await fourth.up(db);
+  assert.equal(await docRow(shankomId), undefined, 'the Shankom invoice is gone');
+  assert.equal(await db('gst_document_lines').where({ document_id: shankomId }).first(), undefined);
+  assert.deepEqual([(await docRow(citadelId)).number, (await docRow(citadelId)).seq], ['HTG/26-27/0005', 5]);
+  assert.equal(await previewNumber('HTG', today), 'HTG/26-27/0006');
+  assert.match((await db('gst_audit').where({ entity_id: citadelId, action: 'renumbered' }).first()).summary, /from HTG\/26-27\/0006 to HTG\/26-27\/0005/);
+  assert.ok(listBackups().some((k) => k.name.startsWith('gst-before-shankom-removed-')));
+  assert.equal((await db.raw("select name from sqlite_master where type = 'trigger' and name like 'gst_%'")).length, 4);
+  await fourth.up(db);
+  assert.equal((await docRow(citadelId)).number, 'HTG/26-27/0005', 'running it again changes nothing');
+  assert.match((await b.get(`/team/gst/docs/${citadelId}`)).text, /HTG\/26-27\/0005/);
 });

@@ -15,7 +15,8 @@ const router = express.Router();
 const joinLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 40, standardHeaders: 'draft-7', legacyHeaders: false });
 const actionLimiter = rateLimit({ windowMs: 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false });
 
-const isStaff = (user) => Boolean(user && STAFF_ROLES.includes(user.role));
+// Interns only join meetings they were invited to.
+const isStaff = (user) => Boolean(user && STAFF_ROLES.includes(user.role) && Number(user.is_intern) !== 1);
 
 /** Team members host. So does the organiser, and anyone signed in who was invited by name (so a client can run a call with the team). */
 async function isHost(user, meeting) {

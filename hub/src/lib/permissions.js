@@ -29,6 +29,7 @@ function grantsOf(user) {
 function can(user, key) {
   if (!user) return false;
   if (FULL_ACCESS.includes(user.role)) return true;
+  if (Number(user.is_intern) === 1) return false; // interns never get billing, GST, finance or management sections
   return user.role === 'staff' && grantsOf(user).includes(key);
 }
 

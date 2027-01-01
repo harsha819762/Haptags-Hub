@@ -14,6 +14,7 @@ const projectReview = async (who, projectId) => {
   if (p) reviewNotice({ who, kind: 'project', name: p.name, project: p.client_name, url: `/team/projects/${p.id}` });
 };
 const L = require('../lib/leave');
+const I = require('../lib/interns');
 const M = require('../lib/meetings');
 const money = require('../lib/money');
 const { nowSql, str, int, todayIST, addDays, addMinutesSql } = require('../lib/util');
@@ -52,10 +53,42 @@ router.use(async (req, res, next) => {
     ['/team/chat/meetings', 'video', 'Meetings'],
     ['/team/leave', 'clock', 'Leave', false, leaveWaiting],
     ['/team/people', 'team', 'Team'],
-    ...(['owner', 'admin'].includes(req.user.role) ? [['/team/payouts', 'payments', 'Payouts'], ['/team/terminations', 'alert', 'Termination letters']] : []),
+    ...(['owner', 'admin'].includes(req.user.role) ? [['/team/interns', 'education', 'Interns'], ['/team/payouts', 'payments', 'Payouts'], ['/team/terminations', 'alert', 'Termination letters']] : []),
   ];
+  if (I.isIntern(req.user)) {
+    // Interns: their week, the projects they were given, chat, meetings, the calendar and the team. Nothing else.
+    res.locals.isIntern = true;
+    res.locals.navItems = [
+      ['/team/interns', 'home', 'My week', true],
+      ['/team/projects', 'projects', 'My projects'],
+      ['/team/chat', 'chat', 'Chat & Calls', false, chatUnread],
+      ['/team/calendar', 'calendar', 'Calendar'],
+      ['/team/chat/meetings', 'video', 'Meetings'],
+      ['/team/people', 'team', 'Team'],
+    ];
+    if (req.path === '/' && req.method === 'GET') return res.redirect('/team/interns');
+    const open = INTERN_OPEN.some(([method, re]) => (method === '*' || method === req.method) && re.test(req.path));
+    if (!open) {
+      return res.status(403).render('public/message', {
+        title: 'Not allowed', heading: 'This page isn’t part of your internship', body: 'Interns see the projects they’re given, chat, meetings and the calendar. Ask your mentor if you need something else.',
+        link: { href: '/team/interns', label: 'Go to my week' },
+      });
+    }
+    req.internProjects = await I.projectIds(req.user.id);
+  }
   next();
 });
+
+/** What an intern may open (path inside /team). Project and task pages are further limited to their projects. */
+const INTERN_OPEN = [
+  ['*', /^\/interns(\/|$)/],
+  ['GET', /^\/projects\/?$/], ['GET', /^\/projects\/\d+\/?$/], ['POST', /^\/projects\/\d+\/(tasks|updates)$/],
+  ['GET', /^\/tasks\/\d+\/?$/], ['POST', /^\/tasks\/\d+\/(status|edit|move|assign|comment)$/],
+  ['GET', /^\/files\/\d+$/],
+  ['*', /^\/chat(\/|$)/], ['GET', /^\/calendar\/?$/], ['GET', /^\/people\/?$/],
+];
+/** For an intern: is this project one of theirs? Everyone else: always. */
+const inScope = (req, projectId) => !req.internProjects || req.internProjects.includes(Number(projectId));
 
 /** Progress follows the tasks (same rule the client sees). */
 async function syncProgress(projectId) {
@@ -384,7 +417,7 @@ const PROJECT_COLUMN = { planning: 'todo', in_progress: 'doing', on_hold: 'doing
 const COLUMN_STATUS = { todo: 'planning', doing: 'in_progress', review: 'review', done: 'completed' };
 
 router.get('/projects', async (req, res) => {
-  const view = req.query.view === 'board' ? 'board' : 'list';
+  const view = req.query.view === 'board' && !req.internProjects ? 'board' : 'list'; // interns can't move whole projects
   const status = ['active', 'completed', 'on_hold'].includes(req.query.status) ? req.query.status : 'all';
   const q = (str(req.query.q, 80) || '').trim();
   const query = db('projects as p').join('clients as c', 'c.id', 'p.client_id').whereNot('p.status', 'cancelled').orderBy('p.id', 'desc').select('p.*', 'c.name as client_name',
@@ -395,6 +428,7 @@ router.get('/projects', async (req, res) => {
   if (view === 'list' && status === 'completed') query.where('p.status', 'completed');
   if (view === 'list' && status === 'on_hold') query.where('p.status', 'on_hold');
   if (q) query.where((w) => w.where('p.name', 'like', `%${q}%`).orWhere('c.name', 'like', `%${q}%`));
+  if (req.internProjects) query.whereIn('p.id', req.internProjects.length ? req.internProjects : [0]);
   const canCreate = can(req.user, 'projects');
   const clients = canCreate ? await db('clients').where({ status: 'active', segment: 'business' }).orderBy('name').select('id', 'name') : [];
   res.render('team/projects', {
@@ -465,7 +499,7 @@ router.post('/projects', requireAccess('projects'), async (req, res) => {
 
 router.get('/projects/:id', async (req, res, next) => {
   const project = await db('projects as p').join('clients as c', 'c.id', 'p.client_id').where('p.id', int(req.params.id, 0)).select('p.*', 'c.name as client_name', 'c.id as client_id').first();
-  if (!project) return next();
+  if (!project || !inScope(req, project.id)) return next();
   const [tasks, updates, files, invoices] = await Promise.all([
     db('project_tasks as t').where('t.project_id', project.id).orderBy('t.id').select('t.*', db.raw('(select count(*) from task_comments c where c.task_id = t.id) as comments')),
     db('project_updates as u').leftJoin('users as us', 'us.id', 'u.user_id').where('u.project_id', project.id).orderBy('u.id', 'desc').limit(8).select('u.*', 'us.name as user_name'),
@@ -483,7 +517,7 @@ router.get('/projects/:id', async (req, res, next) => {
 
 router.post('/projects/:id/tasks', async (req, res, next) => {
   const project = await db('projects').where({ id: int(req.params.id, 0) }).first();
-  if (!project) return next();
+  if (!project || !inScope(req, project.id)) return next();
   const title = str(req.body.title, 255);
   if (!title) {
     req.flash('error', 'Give the task a title.');
@@ -582,10 +616,11 @@ router.post('/projects/:id/status', async (req, res, next) => {
 // A client-visible note on the project.
 router.post('/projects/:id/updates', async (req, res, next) => {
   const project = await db('projects').where({ id: int(req.params.id, 0) }).first();
-  if (!project) return next();
+  if (!project || !inScope(req, project.id)) return next();
   const body = str(req.body.body, 3000);
-  if (body) await db('project_updates').insert({ project_id: project.id, user_id: req.user.id, body, client_visible: req.body.internal ? false : true, created_at: nowSql() });
-  req.flash('success', !body ? 'Write an update first.' : req.body.internal ? 'Saved as an internal note. The client can’t see it.' : 'Update posted. The client can see it.');
+  const internal = Boolean(req.body.internal) || Boolean(req.internProjects); // an intern's notes stay internal; their mentor shares updates with the client
+  if (body) await db('project_updates').insert({ project_id: project.id, user_id: req.user.id, body, client_visible: !internal, created_at: nowSql() });
+  req.flash('success', !body ? 'Write an update first.' : internal ? 'Saved as an internal note. The client can’t see it.' : 'Update posted. The client can see it.');
   res.redirect(`/team/projects/${project.id}`);
 });
 
@@ -593,7 +628,7 @@ router.post('/projects/:id/updates', async (req, res, next) => {
 async function loadTask(req, res, next) {
   const task = await db('project_tasks as t').join('projects as p', 'p.id', 't.project_id').join('clients as c', 'c.id', 'p.client_id')
     .where('t.id', int(req.params.id, 0)).select('t.*', 'p.name as project_name', 'p.id as project_id', 'c.name as client_name').first();
-  if (!task) return next();
+  if (!task || !inScope(req, task.project_id)) return next('route'); // skip the handler: a 404, not a crash
   req.task = task;
   next();
 }
@@ -693,6 +728,7 @@ router.post('/tasks/:id/comment', loadTask, async (req, res) => {
 
 router.get('/files/:id', async (req, res, next) => {
   const row = await db('project_files').where({ id: int(req.params.id, 0) }).first();
+  if (row && !inScope(req, row.project_id)) return next();
   const file = row && row.file_id ? await db('files').where({ id: row.file_id }).first() : null;
   if (!file) return next();
   const inline = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.mime) && !req.query.download;
@@ -727,7 +763,7 @@ router.get('/support', async (req, res) => {
 async function loadTicket(req, res, next) {
   const t = await db('tickets as t').join('clients as c', 'c.id', 't.client_id').leftJoin('projects as p', 'p.id', 't.project_id').leftJoin('users as u', 'u.id', 't.created_by')
     .where('t.id', int(req.params.id, 0)).select('t.*', 'c.name as client_name', 'p.name as project_name', 'u.name as opened_by', 'u.email as opened_by_email').first();
-  if (!t) return next();
+  if (!t) return next('route');
   req.ticket = t;
   next();
 }
@@ -919,6 +955,7 @@ router.get('/billing/:id', async (req, res, next) => {
 });
 
 router.use('/people', require('./team-people'));
+router.use('/interns', require('./team-interns'));
 router.use('/payouts', requireAdmin, require('./team-payouts'));
 router.use('/terminations', requireAdmin, require('./team-terminations'));
 router.use('/sales', require('./team-sales'));

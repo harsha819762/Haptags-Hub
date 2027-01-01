@@ -23,7 +23,8 @@ router.get('/', async (req, res) => {
   const nextMonth = addMonths(first, 1);
   const weeks = Math.ceil((lead + (parseDate(nextMonth) - parseDate(first)) / 86400000) / 7);
   const gridEnd = addDays(gridStart, weeks * 7 - 1);
-  const mine = req.query.scope === 'mine';
+  const scoped = req.internProjects || null; // interns: their meetings, and only their projects' dates
+  const mine = req.query.scope === 'mine' || Boolean(scoped);
   const festivals = req.query.festivals !== '0'; // festivals and observances are shown unless switched off
 
   // Indian holidays: the first visit fetches them; after that they refresh once a day in the background.
@@ -37,15 +38,15 @@ router.get('/', async (req, res) => {
       : db('meetings as m').where('m.status', 'scheduled').where('m.starts_at', '>=', from).where('m.starts_at', '<', to).orderBy('m.starts_at').select('m.*'),
     db('projects as p').join('clients as c', 'c.id', 'p.client_id').whereIn('p.status', ['planning', 'in_progress', 'review', 'on_hold'])
       .whereBetween('p.due_date', [gridStart, gridEnd])
-      .modify((q) => { if (mine) q.where('p.assigned_to', req.user.id); })
+      .modify((q) => { if (scoped) q.whereIn('p.id', scoped.length ? scoped : [0]); else if (mine) q.where('p.assigned_to', req.user.id); })
       .select('p.id', 'p.name', 'p.due_date', 'c.name as client_name'),
     db('project_tasks as t').join('projects as p', 'p.id', 't.project_id').whereNot('t.status', 'done').whereNotIn('p.status', ['completed', 'cancelled'])
       .whereBetween('t.due_date', [gridStart, gridEnd])
-      .modify((q) => { if (mine) q.where('t.assigned_to', req.user.id); })
+      .modify((q) => { if (scoped) q.whereIn('p.id', scoped.length ? scoped : [0]); else if (mine) q.where('t.assigned_to', req.user.id); })
       .select('t.id', 't.title', 't.due_date', 'p.name as project_name'),
     db('leave_requests as l').join('users as u', 'u.id', 'l.user_id').where('l.status', 'approved')
       .where('l.start_date', '<=', gridEnd).where('l.end_date', '>=', gridStart)
-      .modify((q) => { if (mine) q.where('l.user_id', req.user.id); })
+      .modify((q) => { if (mine && !scoped) q.where('l.user_id', req.user.id); })
       .select('l.start_date', 'l.end_date', 'l.half_day', 'u.name'),
     H.between(gridStart, gridEnd, { observances: festivals }),
   ]);
@@ -60,7 +61,7 @@ router.get('/', async (req, res) => {
   for (const t of tasks) add(day(t.due_date), { kind: 'task', title: t.title, sub: t.project_name, href: `/team/tasks/${t.id}` });
   for (const l of leave) {
     for (let d = day(l.start_date) < gridStart ? gridStart : day(l.start_date); d <= day(l.end_date) && d <= gridEnd; d = addDays(d, 1)) {
-      add(d, { kind: 'leave', title: `${l.name} on leave${l.half_day ? ' (half day)' : ''}`, href: '/team/leave' });
+      add(d, { kind: 'leave', title: `${l.name} on leave${l.half_day ? ' (half day)' : ''}`, href: scoped ? '/team/calendar' : '/team/leave' });
     }
   }
   const order = { meeting: 0, task: 1, project: 2, leave: 3 };

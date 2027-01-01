@@ -105,6 +105,8 @@ async function runAutomations() {
       holidays: await require('./holidays').syncIfStale(),
       gstBackup: await require('./gst/backup').dailyBackup(),
       dailyUpdatesMissing: await require('./sheets').remindMissing(),
+      internsEnded: await require('./interns').endExpired(today),
+      internCheckins: await require('./interns').weeklyDigest(),
     };
     await setSettings({ automation_last_run: nowSql() });
     return result;

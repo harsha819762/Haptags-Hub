@@ -35,10 +35,11 @@ const isTeam = audience === 'team';
  */
 const people = (req) => (isTeam
   ? db('users as u').leftJoin('clients as c', 'c.id', 'u.client_id').where('u.is_active', true).whereNot('u.id', req.user.id).orderBy('u.name').select('u.id', 'u.name', 'u.role', 'c.name as company')
+    .modify((q) => { if (Number(req.user.is_intern) === 1) q.whereNot('u.role', 'client'); }) // interns message the team; client chats go through client groups they're added to
   : chat.activeStaff().whereIn('id', req.contactIds.length ? req.contactIds : [0]).orderBy('name').select('id', 'name', 'role'));
 const allowedChat = (list) => db('users').where({ is_active: true }).whereNot('role', 'client').whereIn('id', list.length ? list : [0]);
 const allowed = (list, req) => (isTeam
-  ? db('users').where({ is_active: true }).whereIn('id', list.length ? list : [0])
+  ? db('users').where({ is_active: true }).whereIn('id', list.length ? list : [0]).modify((q) => { if (Number(req.user.is_intern) === 1) q.whereNot('role', 'client'); })
   : chat.activeStaff().whereIn('id', list.filter((id) => req.contactIds.includes(id)).length ? list.filter((id) => req.contactIds.includes(id)) : [0]));
 
 // Clients: load their contacts once per request.
